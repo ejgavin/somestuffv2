@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#17191c">
+  <meta name="description" content="Browse and play games from your library.">
+  <title>Games</title>
+  <link rel="stylesheet" href="./css/style.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="site-header">
+      <a class="wordmark" id="homeLink" href="#home" aria-label="Games home">
+        <span>Games</span>
+      </a>
+      <nav class="primary-nav" aria-label="Library views">
+        <button class="active" data-view="home">All games</button>
+        <button data-view="favorites">Favorites <b id="favoriteCount"></b></button>
+        <button data-view="recent">Recently played</button>
+      </nav>
+      <button class="surprise-button" id="surpriseButton">Random game</button>
+    </header>
+
+    <main id="content">
+      <section id="home" class="library-page">
+        <div class="page-intro">
+          <h1>Game library</h1>
+        </div>
+
+        <section class="library-tools" aria-label="Search and filters">
+          <label class="search-box">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.8" cy="8.8" r="5.8"></circle><path d="m13.2 13.2 4 4"></path></svg>
+            <input id="hinput" type="search" placeholder="Search games" autocomplete="off" spellcheck="false" aria-label="Search games">
+            <kbd aria-hidden="true">/</kbd>
+          </label>
+          <div class="filter-row" role="group" aria-label="Filter games">
+            <button class="filter-chip active" data-filter="all">All</button>
+            <button class="filter-chip" data-filter="featured"><span aria-hidden="true">★</span> Featured</button>
+            <button class="filter-chip" data-filter="port"><span aria-hidden="true">▣</span> Ports</button>
+          </div>
+        </section>
+
+        <section class="games-section" aria-live="polite">
+          <div class="games-heading">
+            <div><h2 id="sectionTitle">All games</h2></div>
+            <span id="resultCount">Loading…</span>
+          </div>
+          <div class="game-grid" id="gmesGrid"><div class="loading"><span class="loader"></span><p>Loading games…</p></div></div>
+        </section>
+      </section>
+
+      <section id="fw" aria-label="Game player" aria-hidden="true">
+        <div class="viewer-bar">
+          <button class="viewer-back" id="viewerBack"><span aria-hidden="true">←</span> Library</button>
+          <strong id="viewerTitle">Game</strong>
+          <div class="viewer-actions">
+            <button id="viewerRefresh" aria-label="Reload game" title="Reload game">↻</button>
+            <button id="viewerFull" aria-label="Enter fullscreen" title="Enter fullscreen">⛶</button>
+          </div>
+        </div>
+        <div class="viewer-frame">
+          <div id="frame-loading"><span class="loader"></span><span id="frame-message">Opening game…</span><button id="frame-retry" hidden>Retry</button></div>
+          <iframe id="fr" src="about:blank" allow="fullscreen *; autoplay *; gamepad *" title="Game player"></iframe>
+        </div>
+      </section>
+    </main>
+  </div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="./js/gme.js"></script>
+</body>
+</html>
