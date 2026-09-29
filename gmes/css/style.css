@@ -1,3 +1,14 @@
+/* Reversible Nexus-style text obfuscation; game iframe content is excluded. */
+@font-face {
+  font-family: "NexusObfuscated";
+  src: url("../fonts/plusjakartasans-obf.woff") format("woff"), url("../fonts/plusjakartasans-obf.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: block;
+  unicode-range: U+E000-F8FF;
+}
+.nexus-font-obfuscated { font-family: "NexusObfuscated", system-ui, sans-serif !important; }
+
 *,
 *::before,
 *::after { box-sizing: border-box; }
