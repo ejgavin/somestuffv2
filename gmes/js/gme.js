@@ -119,6 +119,8 @@ function renderGames(){
     const saved=isFavorite(game),kind=game.port?'Port':game.featured?'Featured':'Browser game';
     return `<article class="gme-card" data-url="${escapeHtml(game.url)}"><button class="play-button" type="button" aria-label="Open ${escapeHtml(game.name)}"><span class="gme-image"><img src="${escapeHtml(game.cover||'')}" alt="" loading="lazy" onerror="this.parentElement.classList.add('cover-missing');this.remove()"><span class="cover-fallback" aria-hidden="true"></span><span class="play-overlay" aria-hidden="true">Open game</span></span><span class="gme-info"><span class="game-name">${escapeHtml(game.name)}</span><span class="game-kind">${kind}</span></span></button><button class="favorite-btn ${saved?'is-favorite':''}" type="button" data-favorite="${escapeHtml(game.url)}" aria-label="${saved?'Remove from favorites':'Add to favorites'}" aria-pressed="${saved}">${saved?'★':'☆'}</button></article>`;
   }).join('');
+  // The catalog is rendered dynamically; rescan it immediately when Nexus obfuscation is ready.
+  window.nexusFontObfuscation?.sweep();
   grid.querySelectorAll('.play-button').forEach(button=>button.addEventListener('click',()=>{
     const game=gameFromUrl(button.closest('.gme-card').dataset.url);
     if(game)playGame(game);
