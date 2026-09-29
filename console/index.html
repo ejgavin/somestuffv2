@@ -1,0 +1,393 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="same-origin">
+  <title>Same-origin iframe console</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #080c14;
+      color: #e8edf6;
+      font-synthesis: none;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    button, input, select { font: inherit; }
+    button { cursor: pointer; }
+    .app { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; padding: 16px; gap: 12px; }
+    .top { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+    .brand { display: flex; align-items: center; gap: 11px; }
+    .mark { display: grid; place-items: center; width: 35px; height: 35px; border-radius: 10px; background: #19365d; color: #b9d8ff; font-size: 19px; }
+    h1, h2, p { margin: 0; }
+    h1 { font-size: 16px; letter-spacing: -.02em; }
+    .subtitle, .muted { color: #8e9db5; font-size: 12px; }
+    .origin { color: #a5bad6; font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; text-align: right; }
+    .url-form { display: grid; gap: 6px; }
+    .url-form label { color: #aab8cc; font-size: 12px; font-weight: 650; }
+    .url-row { display: flex; gap: 8px; }
+    .url-row input, .tools input, .tools select {
+      min-width: 0; border: 1px solid #344258; border-radius: 8px; outline: none;
+      background: #111a29; color: #e8edf6;
+    }
+    .url-row input { flex: 1; height: 42px; padding: 0 12px; font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .url-row input:focus, .tools input:focus, .tools select:focus { border-color: #7dacfb; box-shadow: 0 0 0 2px #7dacfb24; }
+    .button { min-height: 36px; border: 1px solid #344258; border-radius: 8px; padding: 0 12px; background: #172234; color: #d7e2f2; }
+    .button:hover { border-color: #7899c8; background: #1e2d43; }
+    .button.primary { background: #79aafa; border-color: #79aafa; color: #091222; font-weight: 700; }
+    .button.primary:hover { background: #9bc0ff; }
+    .status { display: flex; align-items: center; gap: 8px; min-height: 28px; color: #aab8cc; font-size: 12px; }
+    .status-dot { width: 8px; height: 8px; flex: 0 0 8px; border-radius: 50%; background: #7e8ca0; }
+    .status-dot.loading { background: #e7bb66; box-shadow: 0 0 12px #e7bb6680; }
+    .status-dot.live { background: #6ed7a6; box-shadow: 0 0 12px #6ed7a680; }
+    .status-dot.error { background: #f07d84; box-shadow: 0 0 12px #f07d8480; }
+    .workspace { display: grid; grid-template-rows: minmax(260px, 1fr) minmax(215px, 30vh); gap: 9px; flex: 1; min-height: 500px; }
+    .frame-panel, .console-panel { min-height: 0; border: 1px solid #273348; border-radius: 12px; overflow: hidden; background: #101824; }
+    .frame-panel { position: relative; }
+    iframe { width: 100%; height: 100%; border: 0; background: #fff; }
+    .empty { position: absolute; inset: 0; display: grid; place-content: center; gap: 7px; text-align: center; pointer-events: none; background: #0d1521; }
+    .empty strong { font-size: 15px; }
+    .empty span { color: #8e9db5; font-size: 12px; }
+    .empty[hidden] { display: none; }
+    .console-panel { display: flex; flex-direction: column; }
+    .console-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 9px 11px; border-bottom: 1px solid #273348; }
+    .console-title { display: flex; align-items: baseline; gap: 8px; }
+    h2 { font-size: 13px; }
+    #count { color: #8699b6; font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .tools { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .tools input, .tools select { height: 34px; padding: 0 9px; font-size: 12px; }
+    .tools input { width: 140px; }
+    .tools .button { min-height: 34px; font-size: 12px; }
+    .logs { flex: 1; min-height: 0; overflow: auto; padding: 6px 0; font: 11px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .row { display: grid; grid-template-columns: 78px 52px 77px minmax(0, 1fr); gap: 8px; padding: 4px 11px; border-bottom: 1px solid #ffffff09; }
+    .row:hover { background: #ffffff08; }
+    .time, .source { color: #8191a9; }
+    .level { color: #93bbff; text-transform: uppercase; }
+    .row.warn .level { color: #f0c47d; }
+    .row.error .level { color: #ff959b; }
+    .row.event .level { color: #a7dfbd; }
+    .message { white-space: pre-wrap; overflow-wrap: anywhere; }
+    .logs-empty { padding: 20px 12px; color: #8292aa; text-align: center; }
+    .footer { color: #899bb5; font-size: 11px; line-height: 1.5; }
+    details { margin-top: 4px; }
+    summary { width: fit-content; cursor: pointer; color: #a9c6f3; }
+    code { color: #cee1ff; overflow-wrap: anywhere; }
+    @media (max-width: 760px) {
+      .app { padding: 10px; }
+      .top { align-items: flex-start; }
+      .origin { max-width: 45vw; }
+      .workspace { grid-template-rows: minmax(280px, 55vh) minmax(230px, 1fr); }
+      .console-bar { align-items: flex-start; }
+      .tools input { width: 110px; }
+      .row { grid-template-columns: 68px 44px minmax(0, 1fr); gap: 5px; }
+      .row .source { display: none; }
+      .url-row .button { padding-inline: 10px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <header class="top">
+      <div class="brand"><div class="mark" aria-hidden="true">⌗</div><div><h1>Iframe console</h1><p class="subtitle">One page · same origin</p></div></div>
+      <div id="origin" class="origin"></div>
+    </header>
+
+    <form id="urlForm" class="url-form">
+      <label for="urlInput">Page to inspect</label>
+      <div class="url-row">
+        <input id="urlInput" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="/fleet/ or https://this-host.example/path" required>
+        <button class="button primary" type="submit">Load page</button>
+      </div>
+    </form>
+
+    <div class="status" role="status"><span id="statusDot" class="status-dot"></span><span id="statusText">Enter a URL on this origin.</span></div>
+
+    <div class="workspace">
+      <section class="frame-panel" aria-label="Inspected page">
+        <iframe id="targetFrame" title="Inspected same-origin page" allow="autoplay; fullscreen; clipboard-read; clipboard-write" src="about:blank"></iframe>
+        <div id="emptyState" class="empty"><strong>Your page will appear here</strong><span>Enter a path or URL above and press Load page.</span></div>
+      </section>
+
+      <section class="console-panel" aria-label="Captured logs">
+        <div class="console-bar">
+          <div class="console-title"><h2>Runtime logs</h2><span id="count">0</span></div>
+          <div class="tools">
+            <select id="levelFilter" aria-label="Filter log level">
+              <option value="all">All levels</option>
+              <option value="error">Errors</option>
+              <option value="warn">Warnings</option>
+              <option value="info">Info</option>
+              <option value="log">Logs</option>
+              <option value="event">Events</option>
+            </select>
+            <input id="search" type="search" placeholder="Find in logs" aria-label="Search logs">
+            <button id="copy" class="button" type="button">Copy</button>
+            <button id="clear" class="button" type="button">Clear</button>
+          </div>
+        </div>
+        <div id="logs" class="logs" role="log" aria-live="off"><div class="logs-empty">Logs will appear after the iframe loads.</div></div>
+      </section>
+    </div>
+
+    <div class="footer">
+      This captures console calls and errors after a same-origin frame can be attached, including nested same-origin frames. Browser-generated DevTools messages and very early startup logs require the target page to relay them.
+      <details><summary>Optional early-log bridge</summary>
+        Place this in the target page's earliest script: <code>window.parent.postMessage({type:'iframe-console', level:'info', message:'Starting'}, location.origin)</code>. This viewer also accepts Neko's <code>still-console</code> and related <code>still-*</code> messages.
+      </details>
+    </div>
+  </main>
+
+  <script>
+    (() => {
+      'use strict';
+
+      const form = document.querySelector('#urlForm');
+      const urlInput = document.querySelector('#urlInput');
+      const frame = document.querySelector('#targetFrame');
+      const emptyState = document.querySelector('#emptyState');
+      const statusDot = document.querySelector('#statusDot');
+      const statusText = document.querySelector('#statusText');
+      const originLabel = document.querySelector('#origin');
+      const logBox = document.querySelector('#logs');
+      const count = document.querySelector('#count');
+      const levelFilter = document.querySelector('#levelFilter');
+      const search = document.querySelector('#search');
+      const entries = [];
+      const hookedDocuments = new WeakSet();
+      const watchedFrames = new WeakSet();
+      const trustedWindows = new WeakSet();
+      const MAX_ENTRIES = 750;
+      let targetUrl = null;
+      let scanTimer = 0;
+      let loadTimer = 0;
+      let generation = 0;
+
+      originLabel.textContent = location.origin === 'null' ? 'Host this file over HTTP or HTTPS' : location.origin;
+      urlInput.value = new URLSearchParams(location.search).get('url') || '/';
+
+      const redact = (value) => String(value)
+        .replace(/\b(password|credential|token|secret|authorization|cookie|api[_-]?key)\s*([=:])\s*([^\s&,;"'<>]+)/gi, '$1$2[redacted]')
+        .slice(0, 4000);
+
+      function format(value) {
+        if (typeof value === 'string') return redact(value);
+        if (value instanceof Error) return redact(value.stack || value.message);
+        if (value == null) return String(value);
+        try {
+          const seen = new WeakSet();
+          return redact(JSON.stringify(value, (key, item) => {
+            if (/password|credential|token|secret|authorization|cookie|api[_-]?key/i.test(key)) return '[redacted]';
+            if (typeof item === 'bigint') return item.toString();
+            if (typeof item === 'function') return `[function ${item.name || 'anonymous'}]`;
+            if (item && typeof item === 'object') {
+              if (seen.has(item)) return '[circular]';
+              seen.add(item);
+              if (typeof Node !== 'undefined' && item instanceof Node) return `<${item.nodeName.toLowerCase()}>`;
+            }
+            return item;
+          }, 2));
+        } catch (_) { return redact(String(value)); }
+      }
+
+      function safeAddress(value) {
+        try {
+          const address = new URL(value, location.href);
+          return `${address.origin}${address.pathname}`;
+        } catch (_) { return redact(value); }
+      }
+
+      function setStatus(kind, message) {
+        statusDot.className = `status-dot ${kind}`;
+        statusText.textContent = message;
+      }
+
+      function matches(entry) {
+        const level = levelFilter.value;
+        const query = search.value.trim().toLowerCase();
+        return (level === 'all' || entry.level === level) &&
+          (!query || `${entry.source} ${entry.message}`.toLowerCase().includes(query));
+      }
+
+      function makeRow(entry) {
+        const row = document.createElement('div');
+        row.className = `row ${entry.level}`;
+        for (const [className, text] of [
+          ['time', entry.time], ['level', entry.level], ['source', entry.source], ['message', entry.message],
+        ]) {
+          const cell = document.createElement('span');
+          cell.className = className;
+          cell.textContent = text;
+          row.append(cell);
+        }
+        return row;
+      }
+
+      function updateCount() { count.textContent = `${entries.length} / ${MAX_ENTRIES}`; }
+
+      function record(level, source, message) {
+        const now = new Date();
+        const time = `${now.toLocaleTimeString([], { hour12: false })}.${String(now.getMilliseconds()).padStart(3, '0')}`;
+        const entry = { time, level, source, message: Array.isArray(message) ? message.map(format).join(' ') : format(message) };
+        entries.push(entry);
+        if (entries.length > MAX_ENTRIES) entries.shift();
+        updateCount();
+        if (!matches(entry)) return;
+        if (logBox.querySelector('.logs-empty')) logBox.replaceChildren();
+        const wasAtBottom = logBox.scrollHeight - logBox.scrollTop - logBox.clientHeight < 45;
+        logBox.append(makeRow(entry));
+        while (logBox.children.length > MAX_ENTRIES) logBox.firstElementChild.remove();
+        if (wasAtBottom) logBox.scrollTop = logBox.scrollHeight;
+      }
+
+      function renderLogs() {
+        const visible = entries.filter(matches);
+        const fragment = document.createDocumentFragment();
+        if (!visible.length) {
+          const placeholder = document.createElement('div');
+          placeholder.className = 'logs-empty';
+          placeholder.textContent = entries.length ? 'No logs match this filter.' : 'Logs will appear after the iframe loads.';
+          fragment.append(placeholder);
+        } else for (const entry of visible) fragment.append(makeRow(entry));
+        logBox.replaceChildren(fragment);
+        logBox.scrollTop = logBox.scrollHeight;
+      }
+
+      function instrumentWindow(child, source, depth = 0) {
+        if (depth > 4) return;
+        let childDocument;
+        try {
+          if (!child || child.location.origin !== location.origin) return;
+          childDocument = child.document;
+          if (!childDocument || childDocument.URL === 'about:blank') return;
+        } catch (_) { return; }
+
+        trustedWindows.add(child);
+        if (!hookedDocuments.has(childDocument)) {
+          hookedDocuments.add(childDocument);
+          const childConsole = child.console;
+          for (const level of ['log', 'info', 'warn', 'error', 'debug']) {
+            try {
+              const original = childConsole[level];
+              if (typeof original !== 'function') continue;
+              childConsole[level] = function (...args) {
+                record(level === 'debug' ? 'log' : level, source, args);
+                return Reflect.apply(original, childConsole, args);
+              };
+            } catch (_) { /* Some pages lock down their console object. */ }
+          }
+          child.addEventListener('error', (event) => {
+            if (event.target && event.target !== child) {
+              const resource = event.target.currentSrc || event.target.src || event.target.href || event.target.nodeName;
+              record('error', source, `Resource failed: ${safeAddress(resource)}`);
+            } else {
+              record('error', source, `${event.message || 'Script error'} (${safeAddress(event.filename || 'inline')}:${event.lineno || 0})`);
+            }
+          }, true);
+          child.addEventListener('unhandledrejection', (event) => record('error', source, `Unhandled rejection: ${format(event.reason)}`));
+          childDocument.addEventListener('securitypolicyviolation', (event) => {
+            record('error', source, `CSP ${event.violatedDirective}: ${safeAddress(event.blockedURI || '(inline)')}`);
+          });
+          record('event', 'capture', `Attached to ${source}. Console calls from this point forward are visible.`);
+        }
+
+        for (const inner of childDocument.querySelectorAll('iframe')) {
+          if (!watchedFrames.has(inner)) {
+            watchedFrames.add(inner);
+            inner.addEventListener('load', () => instrumentWindow(inner.contentWindow, `${source}/frame`, depth + 1));
+          }
+          instrumentWindow(inner.contentWindow, `${source}/frame`, depth + 1);
+        }
+      }
+
+      function sendNekoHandshake(child, run) {
+        if (run !== generation) return;
+        try { child.postMessage({ type: 'still-parent-ready' }, location.origin); } catch (_) { /* No Neko bridge on this page. */ }
+      }
+
+      function loadPage(raw) {
+        if (!/^https?:$/.test(location.protocol)) throw new Error('Host this HTML over HTTP or HTTPS first. file:// pages cannot inspect a hosted origin.');
+        const next = new URL(raw.trim(), location.href);
+        if (!/^https?:$/.test(next.protocol) || next.origin !== location.origin) {
+          throw new Error(`The iframe must use this exact origin: ${location.origin}`);
+        }
+        if (next.pathname === location.pathname) throw new Error('That URL points back to this console page.');
+        if (next.username || next.password) throw new Error('URLs containing a username or password are not supported.');
+
+        const run = ++generation;
+        targetUrl = next;
+        clearInterval(scanTimer);
+        clearTimeout(loadTimer);
+        emptyState.hidden = true;
+        setStatus('loading', `Loading ${next.pathname}…`);
+        record('event', 'navigation', `Loading ${next.origin}${next.pathname}`);
+        frame.src = next.href;
+        scanTimer = setInterval(() => {
+          if (run === generation) instrumentWindow(frame.contentWindow, 'iframe');
+        }, 250);
+        loadTimer = setTimeout(() => {
+          if (run === generation && statusDot.classList.contains('loading')) {
+            setStatus('error', 'Still waiting for the iframe. Check its network response or frame policy.');
+            record('warn', 'iframe', 'No load event after 20 seconds.');
+          }
+        }, 20000);
+      }
+
+      form.addEventListener('submit', (event) => {
+        event.preventDefault();
+        try { loadPage(urlInput.value); }
+        catch (error) { setStatus('error', error.message); record('error', 'url', error.message); }
+      });
+
+      frame.addEventListener('load', () => {
+        if (!targetUrl) return;
+        let child;
+        try {
+          child = frame.contentWindow;
+          if (child.location.href === 'about:blank') return;
+          if (child.location.origin !== location.origin) throw new Error('The page navigated to a different origin.');
+          clearTimeout(loadTimer);
+          instrumentWindow(child, 'iframe');
+          setStatus('live', `Loaded ${child.location.pathname}. Capturing new messages.`);
+          record('event', 'iframe', `Loaded ${safeAddress(child.location.href)}. Startup console calls may have happened before capture attached.`);
+          const run = generation;
+          sendNekoHandshake(child, run);
+          setTimeout(() => sendNekoHandshake(child, run), 1000);
+          setTimeout(() => sendNekoHandshake(child, run), 3000);
+        } catch (error) {
+          clearTimeout(loadTimer);
+          setStatus('error', 'The iframe is no longer same-origin, or framing was blocked.');
+          record('error', 'iframe', error.message || 'Cannot read iframe contents.');
+        }
+      });
+
+      window.addEventListener('message', (event) => {
+        if (event.origin !== location.origin || !event.data || typeof event.data !== 'object') return;
+        if (event.source !== frame.contentWindow && !trustedWindows.has(event.source)) return;
+        const data = event.data;
+        if (data.type === 'iframe-console' || data.type === 'still-console') {
+          const level = ['error', 'warn', 'info', 'debug'].includes(data.level) ? (data.level === 'debug' ? 'log' : data.level) : 'log';
+          record(level, data.type === 'still-console' ? 'neko' : 'bridge', data.message ?? data.args ?? '');
+        } else if (['still-ready', 'still-error', 'still-state', 'still-metrics'].includes(data.type)) {
+          const level = data.type === 'still-error' ? 'error' : 'event';
+          record(level, 'neko', data);
+        }
+      });
+
+      levelFilter.addEventListener('change', renderLogs);
+      search.addEventListener('input', renderLogs);
+      document.querySelector('#clear').addEventListener('click', () => { entries.length = 0; updateCount(); renderLogs(); });
+      document.querySelector('#copy').addEventListener('click', async () => {
+        const visible = entries.filter(matches).map((item) => `[${item.time}] ${item.level.toUpperCase()} ${item.source}: ${item.message}`).join('\n');
+        try {
+          await navigator.clipboard.writeText(visible);
+          record('event', 'clipboard', 'Copied visible logs. Review them before sharing.');
+        } catch (_) { record('error', 'clipboard', 'Copy failed. Use HTTPS and allow clipboard access.'); }
+      });
+      if (!/^https?:$/.test(location.protocol)) setStatus('error', 'Host this HTML over HTTP or HTTPS before using it.');
+      updateCount();
+    })();
+  </script>
+</body>
+</html>
