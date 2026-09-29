@@ -346,13 +346,20 @@ async function searchMedia(query) {
   }
 }
 
+function encodeBase64Url(value) {
+  const bytes = new TextEncoder().encode(String(value));
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
 function aetherUrl(item, seasonId, episodeId) {
   const route = item.media_type === "tv"
     ? "/media/tmdb-tv-" + encodeURIComponent(item.id) + "/" + encodeURIComponent(seasonId) + "/" + encodeURIComponent(episodeId)
     : "/media/tmdb-movie-" + encodeURIComponent(item.id);
   const target = new URL(route, "https://aether.ist");
-  const exactTarget = encodeURIComponent(target.href);
-  return NEXUS_EMBED + "?restrict=" + exactTarget + "&restrict_label=url#" + exactTarget;
+  const encodedTarget = "b64." + encodeBase64Url(target.href);
+  return NEXUS_EMBED + "?restrict=" + encodeURIComponent(encodedTarget) + "&restrict_label=url&codec=nx1#" + encodedTarget;
 }
 
 function openPlayer(item, seasonNumber, episodeNumber, seasonId, episodeId) {
