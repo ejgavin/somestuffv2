@@ -65,18 +65,81 @@ async function fetchGameHtml(game){
   for(const load of sources){try{return await load()}catch(error){lastError=error}}
   throw lastError||new Error('Game page was not available');
 }
+// YouTube Playables wrappers need a host bridge when run outside YouTube.
+function standalonePlayables(gameFile){
+  const key='gmes-playables-'+gameFile;
+  // Some wrappers send bridge callbacks before createUnityInstance resolves.
+  let instance=null;
+  const pendingMessages=[],pending={SendMessage(...args){pendingMessages.push(args)}};
+  Object.defineProperty(window,'unityGameInstance',{
+    configurable:true,get:()=>instance||pending,
+    set:value=>{
+      instance=value;
+      if(instance&&typeof instance.SendMessage==='function'){
+        const messages=pendingMessages.splice(0);
+        queueMicrotask(()=>messages.forEach(args=>instance?.SendMessage(...args)));
+      }
+    }
+  });
+  const noop=()=>{}, unavailable=()=>Promise.reject(new Error('This feature requires YouTube'));
+  const subscribe=(event,callback,condition)=>{
+    const listener=()=>{if(condition())callback()};
+    document.addEventListener(event,listener);
+    return ()=>document.removeEventListener(event,listener);
+  };
+  window.ytgame={
+    IN_PLAYABLES_ENV:false,SDK_VERSION:'standalone-1',
+    game:{
+      firstFrameReady:noop,gameReady:noop,
+      async loadData(){try{return localStorage.getItem(key)||''}catch{return ''}},
+      async saveData(data){localStorage.setItem(key,String(data))},
+      onGameDataAvailable:()=>noop,shareInviteCode:unavailable
+    },
+    system:{
+      isAudioEnabled:()=>true,onAudioEnabledChange:()=>noop,
+      onPause:callback=>subscribe('visibilitychange',callback,()=>document.hidden),
+      onResume:callback=>subscribe('visibilitychange',callback,()=>!document.hidden),
+      getLanguage:async()=>navigator.language||'en-US'
+    },
+    engagement:{sendScore:async()=>{},openYTContent:unavailable},
+    ads:{AdResult:{UNKNOWN:0,SHOWED:1,DISMISSED:2,REJECTED:3},requestAd:async()=>3},
+    health:{log:noop,logError:noop,logWarning:noop}
+  };
+}
+function gameCompatibilityHtml(html,sourceUrl){
+  const gameFile=fileName(sourceUrl);
+  // Tag's wrapper points at a fork which no longer contains the game's assets.
+  if(gameFile==='627-f.html')html=html.replaceAll('bubblfan/UGS-Assets@main/tag/','bubbls/UGS-Assets@main/tag/');
+  // The catalog's Basket Random bootstrap loads an engine with broken animation callbacks.
+  if(gameFile==='66.html')html=html.replace('https://cdn.jsdelivr.net/gh/bubbls/ruffle@1520d90d7b2994737acd8f7a633d018f63c22ca7/main.js','https://64345986-62434566.preview.editmysite.com/uploads/9/9/0/8/139890129/custom_themes/104868751615748392/files/scripts/main.js').replace(/<head\b[^>]*>/i,head=>head+'<base href="https://64345986-62434566.preview.editmysite.com/uploads/9/9/0/8/139890129/custom_themes/104868751615748392/files/">');
+  return html.replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi,script=>{
+    if(script.includes('bubbls/youtube-playables@')&&/\/ytgame\.js/.test(script))return `<script>(${standalonePlayables.toString()})(${JSON.stringify(gameFile)});<\/script>`;
+    if(gameFile==='1-fde.html'&&/\bsrc\s*=\s*["'][^"']*unlockalllevels\.js["']/i.test(script))return '';
+    // Remove the catalog uploader's advertising bootstrap, not game engine code.
+    if(script.includes('ykJYJgqRQvLQ')&&script.includes('UravPbGESYjDUNqxKcf'))return '';
+    if(/(?:googletagmanager\.com|pagead2\.googlesyndication\.com|cdn\.r9x\.in)\//i.test(script)||/\badsbygoogle\s*=/.test(script))return '';
+    // An embedded, remotely sourced game cannot install its offline worker on our origin.
+    if(/\bsrc\s*=\s*["'](?:[^"']*\/)?register-?sw\.js(?:\?[^"']*)?["']/i.test(script))return '';
+    if(gameFile==='6-f.html')script=script.replace(/window\.addEventListener\("load", function \(\) \{\s*if \("serviceWorker" in navigator\) \{\s*navigator\.serviceWorker\.register\("[^"]*"\);\s*\}\s*\}\);/g,'');
+    // Unity resolves this against document.URL, which is about:srcdoc in an iframe.
+    // Resolve the configured path against the game base before the Unity loader sees it.
+    return script.replace(/\bstreamingAssetsUrl\s*:\s*(["'])([^"'\r\n]*)\1/g,(_,quote,path)=>`streamingAssetsUrl: new URL(${quote}${path}${quote},document.baseURI).href`);
+  });
+}
 function rewrittenGameHtml(html,sourceUrl){
-  html=String(html).replace(/(?:https?:)?\/\/[^/\s]+\/(?=(?:gh|npm)\/)/gi,'https://raw.esm.sh/');
+  html=gameCompatibilityHtml(String(html),sourceUrl);
   const baseTag=/<base\b[^>]*>/i, baseHref=/<base\b[^>]*\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s">]+))/i;
   const match=html.match(baseHref),declared=match?(match[1]??match[2]??match[3]):'';
-  let baseUrl=new URL('.',sourceUrl).href;
+  let baseUrl=new URL('.',sourceUrl).href.replace('https://raw.esm.sh/gh/','https://cdn.jsdelivr.net/gh/');
   if(declared){try{baseUrl=new URL(declared,baseUrl).href}catch{}}
-  const tag=`<base href="${baseUrl.replace(/&/g,'&amp;').replace(/"/g,'&quot;')}">`;
-  const rewriter='<script id="gmes-cdn-rewriter">(function(){function rewrite(value){if(value instanceof URL)value=value.href;if(typeof value!=="string")return value;try{var url=new URL(value,document.baseURI);if((url.hostname==="cdn.jsdelivr.net"||url.hostname==="cdn.statically.io")&&/^\\/(gh|npm)\\//i.test(url.pathname)){url.hostname="raw.esm.sh";return url.href}}catch(e){}return value}var set=Element.prototype.setAttribute;Element.prototype.setAttribute=function(name,value){if(/^(src|href|poster)$/.test(String(name).toLowerCase()))value=rewrite(value);return set.call(this,name,value)};[[HTMLScriptElement,"src"],[HTMLLinkElement,"href"],[HTMLImageElement,"src"],[HTMLIFrameElement,"src"],[HTMLSourceElement,"src"],[HTMLMediaElement,"src"]].forEach(function(pair){var proto=pair[0].prototype,prop=pair[1],desc=Object.getOwnPropertyDescriptor(proto,prop);if(desc&&desc.set)Object.defineProperty(proto,prop,{get:desc.get,configurable:desc.configurable,enumerable:desc.enumerable,set:function(value){desc.set.call(this,rewrite(value))}})});var fetcher=window.fetch;window.fetch=function(resource,options){if(resource instanceof Request)resource=new Request(rewrite(resource.url),resource);else resource=rewrite(resource);return fetcher.call(this,resource,options)};var open=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(method,url){var args=Array.prototype.slice.call(arguments);args[1]=rewrite(url);return open.apply(this,args)};var popup=window.open;window.open=function(url){var args=Array.prototype.slice.call(arguments);args[0]=rewrite(url);return popup.apply(this,args)}})();</script>';
-  if(baseTag.test(html))html=html.replace(baseTag,tag+rewriter);
-  else if(/<head\b[^>]*>/i.test(html))html=html.replace(/<head\b[^>]*>/i,head=>head+tag+rewriter);
-  else if(/<html\b[^>]*>/i.test(html))html=html.replace(/<html\b[^>]*>/i,root=>root+tag+rewriter);
-  else html=tag+rewriter+html;
+  const constructFix=/<meta[^>]+content=["']Construct/i.test(html)?'<script id="gmes-construct-base">(function(){var Runtime;Object.defineProperty(window,"RuntimeInterface",{configurable:true,get:function(){return Runtime},set:function(value){Runtime=typeof value==="function"?new Proxy(value,{construct:function(Target,args,NewTarget){var options=args[0];if(options&&typeof options==="object"){if(!options.baseUrl)options.baseUrl=document.baseURI;if(!options.runtimeBaseUrl)options.runtimeBaseUrl=document.baseURI}return Reflect.construct(Target,args,NewTarget)}}):value}})})();</script>':'';
+  const tag=`<base href="${baseUrl.replace(/&/g,'&amp;').replace(/"/g,'&quot;')}">${constructFix}`;
+  // Preserve upstream asset hosts: forcing modules, WASM and compressed data
+  // through one mirror can break MIME types, imports and available file paths.
+  if(baseTag.test(html))html=html.replace(baseTag,tag);
+  else if(/<head\b[^>]*>/i.test(html))html=html.replace(/<head\b[^>]*>/i,head=>head+tag);
+  else if(/<html\b[^>]*>/i.test(html))html=html.replace(/<html\b[^>]*>/i,root=>root+tag);
+  else html=tag+html;
   const hideAdChrome='<style id="gmes-hide-ad-chrome">#sidebarad1,#sidebarad2,.sidebar-close{display:none!important;visibility:hidden!important}</style>';
   if(/<\/head\s*>/i.test(html))return html.replace(/<\/head\s*>/i,style=>hideAdChrome+style);
   return hideAdChrome+html;
