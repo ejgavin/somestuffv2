@@ -56,9 +56,10 @@
           <strong id="viewerTitle">Game</strong>
           <div class="viewer-actions">
             <button id="viewerRefresh" aria-label="Reload game" title="Reload game">↻</button>
-            <button id="viewerFull" aria-label="Enter fullscreen" title="Enter fullscreen">⛶</button>
+            <button id="viewerFull" aria-label="Expand game" title="Expand game">⛶</button>
           </div>
         </div>
+        <button id="viewerExitImmersive" type="button" aria-label="Return to game controls" title="Return to game controls">×</button>
         <div class="viewer-frame">
           <div id="frame-loading"><span class="loader"></span><span id="frame-message">Opening game…</span><button id="frame-retry" hidden>Retry</button></div>
           <iframe id="fr" src="about:blank" allow="fullscreen *; autoplay *; gamepad *" title="Game player"></iframe>
@@ -68,6 +69,6 @@
   </div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <script src="./js/gmes-font-obfuscation.js"></script>
-  <script src="./js/gme.js?v=20260929-compat9"></script>
+  <script src="./js/gme.js?v=20260930-audit19"></script>
 </body>
 </html>
