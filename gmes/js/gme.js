@@ -101,6 +101,19 @@ function standalonePokiSdk(){
   };
   window.PokiSDK=new Proxy(sdk,{get:function(target,key){return key in target?target[key]:noop}});
 }
+function rewriteHostedGameUrl(value){
+  try{
+    var url=new URL(value),path=url.pathname;
+    if(url.hostname==='cdn.jsdelivr.net'){
+      if(/^\/[^/@][^/]*\/[^/@][^/]*@[^/]+(?:\/|$)/.test(path)&&!path.startsWith('/gh/'))path='/gh'+path;
+      url.hostname='raw.esm.sh';url.pathname=path;
+    }else if(url.hostname==='rawcdn.githack.com'){
+      var match=path.match(/^\/([^/]+)\/([^/]+)\/([^/]+)(\/.+)$/);
+      if(match){url.hostname='raw.esm.sh';url.pathname='/gh/'+match[1]+'/'+match[2]+'@'+match[3]+match[4]}
+    }
+    return url.href;
+  }catch(error){return value}
+}
 function gameCompatibilityHtml(html,sourceUrl){
   var gameFile=fileName(sourceUrl);
   var repoMatch;try{repoMatch=new URL(sourceUrl).pathname.match(/^\/gh\/([^/]+\/[^/]+@[^/]+)\//)}catch(error){}
@@ -111,13 +124,13 @@ function gameCompatibilityHtml(html,sourceUrl){
   if(gameFile==='627-f.html')html=html.replaceAll('bubblfan/UGS-Assets@main/tag/','bubbls/UGS-Assets@main/tag/');
   if(gameFile==='66.html')html=html.replace('https://cdn.jsdelivr.net/gh/bubbls/ruffle@1520d90d7b2994737acd8f7a633d018f63c22ca7/main.js','https://64345986-62434566.preview.editmysite.com/uploads/9/9/0/8/139890129/custom_themes/104868751615748392/files/scripts/main.js').replace(/<head\b[^>]*>/i,function(head){return head+'<base href="https://64345986-62434566.preview.editmysite.com/uploads/9/9/0/8/139890129/custom_themes/104868751615748392/files/">'});
   if(gameFile==='5-f.html'){
-    var iceDodoBase='https://cdn.jsdelivr.net/gh/bubblfan/ice-dodo@b950830c255518c930fbc2a0bd3182e7d4cc920c/';
+    var iceDodoBase='https://raw.esm.sh/gh/bubblfan/ice-dodo@b950830c255518c930fbc2a0bd3182e7d4cc920c/';
     html=html.replace(/(<base\b[^>]*\bhref\s*=\s*)(["'])https:\/\/cdn\.jsdelivr\.net\/gh\/bubblfan\/ice-dodo\/\2/i,'$1$2'+iceDodoBase+'$2');
-    html=html.replace('https://cdn.jsdelivr.net/gh/bubblfan/ice-dodo/maps/tut1.js','https://cdn.jsdelivr.net/gh/bubblfan/ice-dodo@b950830c255518c930fbc2a0bd3182e7d4cc920c/maps/tut1.js');
+    html=html.replace('https://cdn.jsdelivr.net/gh/bubblfan/ice-dodo/maps/tut1.js','https://raw.esm.sh/gh/bubblfan/ice-dodo@b950830c255518c930fbc2a0bd3182e7d4cc920c/maps/tut1.js');
     html=html.replace(/<head\b[^>]*>/i,function(head){return head+'<script id=\"gmes-ice-dodo-news-shim\">window.news=window.news||{};window.news.init=window.news.init||function(){};<\/script>'});
   }
   return html.replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi,function(script){
-    if(/poki-sdk\.js/i.test(script)&&/cdn\.jsdelivr\.net\/gh\/genizy\/(?:gh\/patch\/js|fancade@main)\//i.test(script))return '<script>('+standalonePokiSdk.toString()+')();<\/script>';
+    if(/poki-sdk(?:-core-v[\d.]+)?\.js/i.test(script)&&/\bsrc\s*=/i.test(script))return '<script>('+standalonePokiSdk.toString()+')();<\/script>';
     if(gameFile==='5-f.html'&&/\bsrc\s*=\s*["'][^"']*\/js\/(?:ads|news)\.js(?:\?[^"']*)?["']/i.test(script))return '';
     if(script.indexOf('bubbls/youtube-playables@')!==-1&&/\/ytgame\.js/.test(script))return '<script>('+standalonePlayables.toString()+')('+JSON.stringify(gameFile)+');<\/script>';
     if(gameFile==='1-fde.html'&&/\bsrc\s*=\s*["'][^"']*unlockalllevels\.js["']/i.test(script))return '';
@@ -126,14 +139,14 @@ function gameCompatibilityHtml(html,sourceUrl){
     if(/\bsrc\s*=\s*["'](?:[^"']*\/)?register-?sw\.js(?:\?[^"']*)?["']/i.test(script))return '';
     if(gameFile==='6-f.html')script=script.replace(/window\.addEventListener\("load", function \(\) \{\s*if \("serviceWorker" in navigator\) \{\s*navigator\.serviceWorker\.register\("[^"]*"\);\s*\}\s*\}\);/g,'');
     return script.replace(/\bstreamingAssetsUrl\s*:\s*(["'])([^"'\r\n]*)\1/g,function(all,quote,path){return 'streamingAssetsUrl: new URL('+quote+path+quote+',document.baseURI).href'});
-  });
+  }).replace(/https:\/\/(?:cdn\.jsdelivr\.net|rawcdn\.githack\.com)\/[^\s\"'<>`)]+/gi,rewriteHostedGameUrl);
 }
 function rewrittenGameHtml(html,sourceUrl){
   html=gameCompatibilityHtml(String(html),sourceUrl);
   var baseTag=/<base\b[^>]*>/i,baseHref=/<base\b[^>]*\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s">]+))/i;
   var match=html.match(baseHref),declared=match?(match[1]||match[2]||match[3]):'';
-  var baseUrl=new URL('.',sourceUrl).href.replace('https://raw.esm.sh/gh/','https://cdn.jsdelivr.net/gh/');
-  if(declared){try{baseUrl=new URL(declared,baseUrl).href}catch(e){}}
+  var baseUrl=new URL('.',sourceUrl).href;
+  if(declared){try{baseUrl=rewriteHostedGameUrl(new URL(declared,baseUrl).href)}catch(e){}}
   var constructFix=/<meta[^>]+content=["']Construct/i.test(html)?'<script id="gmes-construct-base">(function(){var Runtime;Object.defineProperty(window,"RuntimeInterface",{configurable:true,get:function(){return Runtime},set:function(value){Runtime=typeof value==="function"?new Proxy(value,{construct:function(Target,args,NewTarget){var options=args[0];if(options&&typeof options==="object"){if(!options.baseUrl)options.baseUrl=document.baseURI;if(!options.runtimeBaseUrl)options.runtimeBaseUrl=document.baseURI}return Reflect.construct(Target,args,NewTarget)}}):value}})})();<\/script>':'';
   var tag='<base href="'+baseUrl.replace(/&/g,'&amp;').replace(/"/g,'&quot;')+'">'+constructFix;
   if(baseTag.test(html))html=html.replace(baseTag,tag);
