@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="somestuffv2">
+  <title>somestuffv2</title>
+  <style>
+    :root{color-scheme:dark;--page:#111319;--panel:#191c24;--panel-raised:#20242e;--line:#303643;--text:#f4f6fa;--muted:#a2a9b6;--accent:#70b8ff;--cell:clamp(20px,min(4.4vw,4.4vh),32px)}
+    *{box-sizing:border-box}
+    html,body{width:100%;height:100%;margin:0}
+    body{display:flex;justify-content:center;align-items:center;overflow:auto;background:var(--page);color:var(--text);font:14px/1.4 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+    button,select{font:inherit;color:inherit}
+    .game{width:min(100%,1080px);min-height:100%;padding:22px clamp(12px,3vw,32px);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px}
+    .top{width:min(100%,760px);display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+    .brand{display:flex;align-items:center;gap:11px;min-width:150px}
+    .mark{width:38px;height:38px;border:1px solid #4a5668;border-radius:12px;background:linear-gradient(145deg,#2b3442,#1b2029);display:grid;place-items:center;color:var(--accent);font-size:19px;font-weight:750}
+    h1{margin:0;font-size:18px;letter-spacing:.01em}
+    .sub{color:var(--muted);font-size:12px}
+    .controls{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex:1;flex-wrap:wrap}
+    .select,.action{height:38px;border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:0 12px}
+    .action{cursor:pointer;transition:background .15s,border-color .15s}
+    .action:hover,.select:hover{border-color:#586477;background:var(--panel-raised)}
+    .action:focus-visible,.select:focus-visible,.cell:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+    .action.primary{background:#20354b;border-color:#365878;color:#dcedff;font-weight:650}
+    .action.primary:hover{background:#294461}
+    .stats{width:min(100%,760px);display:flex;align-items:center;gap:10px}
+    .stat{height:42px;min-width:92px;padding:5px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel);display:flex;align-items:center;justify-content:space-between;gap:10px}
+    .stat span{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.07em}
+    .stat b{font-variant-numeric:tabular-nums;font-size:16px}
+    .status{margin-left:auto;color:var(--muted);text-align:right;min-height:20px}
+    .board-wrap{max-width:100%;max-height:calc(100vh - 162px);overflow:auto;padding:10px;border:1px solid var(--line);border-radius:14px;background:#151820;box-shadow:0 18px 55px #0005}
+    .minesweeper-board{display:grid;grid-template-columns:repeat(var(--cols),var(--cell));gap:2px;width:max-content;touch-action:manipulation}
+    .cell{width:var(--cell);height:var(--cell);padding:0;border:1px solid #424a58;border-radius:4px;background:linear-gradient(145deg,#363d49,#292f39);color:#f7f9fc;display:grid;place-items:center;font-weight:800;font-size:clamp(11px,2.2vh,17px);line-height:1;cursor:pointer;user-select:none}
+    .cell:hover:not(.open){filter:brightness(1.16)}
+    .cell.open{border-color:#232833;background:#20242c;cursor:default}
+    .cell.flag{color:#ff7c76}
+    .cell.mine{background:#4a2529;color:#ffd3d0}
+    .n1{color:#70b8ff}.n2{color:#74dca8}.n3{color:#ff8c7f}.n4{color:#c3a3ff}.n5{color:#ffd078}.n6{color:#75dfdf}.n7{color:#f5a4d4}.n8{color:#e8edf5}
+    .bottom{width:min(100%,760px);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;color:var(--muted);font-size:12px}
+    .help{display:flex;gap:14px;flex-wrap:wrap}.help kbd{font:inherit;color:#d6dce6}
+    #flagMode[aria-pressed="true"]{border-color:#6a5262;background:#362b35;color:#ffd5e5}
+    @media(max-width:540px){.game{justify-content:flex-start;padding-top:16px}.top{align-items:flex-start}.controls{justify-content:flex-start}.stats{gap:6px}.stat{min-width:82px;padding-inline:9px}.status{flex-basis:100%;margin-left:0;text-align:left}.board-wrap{max-height:calc(100vh - 190px)}}
+  </style>
+</head>
+<body>
+  <main class="game">
+    <header class="top">
+      <div class="brand"><div class="mark" aria-hidden="true">▦</div><div><h1>Minesweeper</h1><div class="sub">Clear the board. Avoid the mines.</div></div></div>
+      <div class="controls">
+        <label class="sub" for="level">Board</label>
+        <select class="select" id="level" aria-label="Board size">
+          <option value="beginner">Beginner</option><option value="intermediate">Intermediate</option><option value="expert">Expert</option>
+        </select>
+        <button class="action" id="flagMode" type="button" aria-pressed="false">Flag mode</button>
+        <button class="action primary" id="newGame" type="button">New game</button>
+      </div>
+    </header>
+    <section class="stats" aria-label="Game status">
+      <div class="stat"><span>Mines</span><b id="mines">010</b></div>
+      <div class="stat"><span>Time</span><b id="time">000</b></div>
+      <div class="status" id="status" role="status" aria-live="polite">Pick a square to start</div>
+    </section>
+    <div class="board-wrap"><div class="minesweeper-board" id="board" role="grid" aria-label="Minesweeper board"></div></div>
+    <footer class="bottom">
+      <span>Right-click to flag · Reveal every safe square to win</span>
+      <div class="help"><span><kbd>R</kbd> New board</span><span><kbd>F</kbd> Flag mode</span></div>
+    </footer>
+  </main>
+  <script>
+    (function(){
+      'use strict';
+      document.title='somestuffv2';
+      var levels={beginner:{rows:9,cols:9,mines:10},intermediate:{rows:16,cols:16,mines:40},expert:{rows:16,cols:30,mines:99}};
+      var boardNode=document.getElementById('board'),levelNode=document.getElementById('level'),mineCount=document.getElementById('mines'),timeNode=document.getElementById('time'),statusNode=document.getElementById('status'),flagModeNode=document.getElementById('flagMode');
+      var cells=[],config=levels.beginner,firstClick=true,gameOver=false,flagMode=false,flags=0,revealed=0,seconds=0,timer=null;
+      function format(value){return String(Math.max(0,value)).padStart(3,'0')}
+      function stopTimer(){if(timer){clearInterval(timer);timer=null}}
+      function updateStats(){mineCount.textContent=format(config.mines-flags);timeNode.textContent=format(seconds)}
+      function neighbours(index){var row=Math.floor(index/config.cols),col=index%config.cols,result=[];for(var dy=-1;dy<=1;dy++)for(var dx=-1;dx<=1;dx++){if(!dx&&!dy)continue;var y=row+dy,x=col+dx;if(y>=0&&y<config.rows&&x>=0&&x<config.cols)result.push(y*config.cols+x)}return result}
+      function placeMines(safeIndex){var excluded=new Set([safeIndex].concat(neighbours(safeIndex))),pool=[];for(var i=0;i<cells.length;i++)if(!excluded.has(i))pool.push(i);for(var j=pool.length-1;j>0;j--){var k=Math.floor(Math.random()*(j+1)),swap=pool[j];pool[j]=pool[k];pool[k]=swap}for(var m=0;m<config.mines;m++)cells[pool[m]].mine=true;cells.forEach(function(cell,index){cell.adjacent=neighbours(index).filter(function(other){return cells[other].mine}).length});firstClick=false;timer=setInterval(function(){if(seconds<999){seconds++;timeNode.textContent=format(seconds)}},1000)}
+      function render(){boardNode.style.setProperty('--cols',config.cols);boardNode.innerHTML='';cells.forEach(function(cell,index){var button=document.createElement('button');button.type='button';button.className='cell'+(cell.revealed?' open':'')+(cell.flagged?' flag':'')+(cell.mine&&cell.revealed?' mine':'');button.setAttribute('role','gridcell');button.setAttribute('aria-label',cell.revealed?(cell.mine?'Mine':cell.adjacent?'Open square, '+cell.adjacent+' nearby mines':'Open empty square'):(cell.flagged?'Flagged square':'Covered square'));if(cell.revealed){if(cell.mine)button.textContent='✹';else if(cell.adjacent){button.textContent=cell.adjacent;button.classList.add('n'+cell.adjacent)}}else if(cell.flagged)button.textContent='⚑';button.addEventListener('click',function(){if(flagMode)toggleFlag(index);else reveal(index)});button.addEventListener('contextmenu',function(event){event.preventDefault();toggleFlag(index)});button.addEventListener('dblclick',function(){chord(index)});boardNode.appendChild(button)})}
+      function toggleFlag(index){if(gameOver||cells[index].revealed)return;cells[index].flagged=!cells[index].flagged;flags+=cells[index].flagged?1:-1;updateStats();render()}
+      function reveal(index){if(gameOver||cells[index].revealed||cells[index].flagged)return;if(firstClick)placeMines(index);if(cells[index].mine){cells[index].revealed=true;cells.forEach(function(cell){if(cell.mine)cell.revealed=true});gameOver=true;stopTimer();statusNode.textContent='Mine hit — start a new board to try again';render();return}var queue=[index],seen=new Set();while(queue.length){var next=queue.pop();if(seen.has(next))continue;seen.add(next);var cell=cells[next];if(cell.revealed||cell.flagged||cell.mine)continue;cell.revealed=true;revealed++;if(cell.adjacent===0)neighbours(next).forEach(function(other){if(!seen.has(other))queue.push(other)})}if(revealed===cells.length-config.mines){gameOver=true;stopTimer();statusNode.textContent='Board clear — nice work';cells.forEach(function(cell){if(cell.mine&&!cell.flagged){cell.flagged=true;flags++}})}else statusNode.textContent='';updateStats();render()}
+      function chord(index){var cell=cells[index];if(gameOver||!cell.revealed||cell.mine||!cell.adjacent)return;var around=neighbours(index),marked=around.filter(function(other){return cells[other].flagged}).length;if(marked===cell.adjacent)around.forEach(reveal)}
+      function newGame(){stopTimer();config=levels[levelNode.value]||levels.beginner;cells=Array.from({length:config.rows*config.cols},function(){return{mine:false,adjacent:0,revealed:false,flagged:false}});firstClick=true;gameOver=false;flagMode=false;flags=0;revealed=0;seconds=0;flagModeNode.setAttribute('aria-pressed','false');statusNode.textContent='Pick a square to start';updateStats();render()}
+      document.getElementById('newGame').addEventListener('click',newGame);
+      levelNode.addEventListener('change',newGame);
+      flagModeNode.addEventListener('click',function(){flagMode=!flagMode;flagModeNode.setAttribute('aria-pressed',String(flagMode));statusNode.textContent=flagMode?'Flag mode on — tap a square to mark it':'Pick a square to start'});
+      boardNode.addEventListener('contextmenu',function(event){event.preventDefault()});
+      window.addEventListener('keydown',function(event){if(event.target===levelNode||event.target.tagName==='BUTTON')return;if(event.key.toLowerCase()==='r')newGame();if(event.key.toLowerCase()==='f')flagModeNode.click()});
+      newGame();
+    })();
+  </script>
+</body>
+</html>

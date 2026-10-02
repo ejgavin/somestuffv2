@@ -249,3 +249,14 @@ h1 { margin: 0; color: #f0f2f3; font-size: clamp(25px, 3vw, 31px); font-weight: 
 #gmes-audit-panel li span { overflow: hidden; flex: 0 1 230px; color: var(--text-muted); text-overflow: ellipsis; white-space: nowrap; }
 #gmes-audit-panel li.audit-broken span { color: #e68c87; }
 #gmes-audit-panel li.audit-review span { color: #e4c37a; }
+
+
+#viewerCloak svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}

@@ -1,14 +1,14 @@
 const GAME_CDN_BASE='https://raw.esm.sh/gh/gn-math/html@main/';
 const COVER_CDN_BASE='https://raw.esm.sh/gh/freebuisness/covers@main/';
 const GAME_LIST_URL='https://raw.esm.sh/gh/freebuisness/assets@main/zones.json';
-const DIRECT_GAME_FRAMES={'88':'https://html5.gamedistribution.com/383ad09b92c7446b9113cccc29630517/?gd_sdk_referrer_url=https%3A%2F%2Fwww.fireboynwatergirl.com%2F%3Fid%3D2%26p%3Dgame','89':'https://html5.gamedistribution.com/f3a6e1ac0a77412289cbac47658b2b68/?gd_sdk_referrer_url=https%3A%2F%2Fwww.fireboynwatergirl.com%2F%3Fid%3D3%26p%3Dgame','266':'https://www.speedstars-online.com/play/speed-stars/'};
+const DIRECT_GAME_FRAMES={'88':'https://html5.gamedistribution.com/383ad09b92c7446b9113cccc29630517/?gd_sdk_referrer_url=https%3A%2F%2Fwww.fireboynwatergirl.com%2F%3Fid%3D2%26p%3Dgame','89':'https://html5.gamedistribution.com/f3a6e1ac0a77412289cbac47658b2b68/?gd_sdk_referrer_url=https%3A%2F%2Fwww.fireboynwatergirl.com%2F%3Fid%3D3%26p%3Dgame','96':'https://play.famobi.com/moto-x3m','86':'https://www.miniplay.com/embed/draw-climber','93':'https://www.miniplay.com/embed/shot-trigger','168':'https://www.miniplay.com/embed/blocky-snakes','266':'https://www.speedstars-online.com/play/speed-stars/','313':'https://play.gamepix.com/minesweeper-mania/embed?sid=20015'};
 const state={games:[],filtered:[],filter:'all',view:'home',query:'',current:null};
 const $=selector=>document.querySelector(selector), favoritesKey='gmes-favorites', recentKey='gmes-recent';
 const readStore=key=>{try{return JSON.parse(localStorage.getItem(key)||'[]')}catch{return[]}};
 const writeStore=(key,value)=>{try{localStorage.setItem(key,JSON.stringify(value))}catch{}};
 const favorites=()=>readStore(favoritesKey), recent=()=>readStore(recentKey);
 const fileName=url=>String(url||'').split('/').pop().split('?')[0];
-function canonicalGameSourceUrl(game,url){if(!game)return url;var file=fileName(url);if(game.name==='2048'&&file==='114-f.html')return new URL('114.html',url).href;if(String(game.id)==='266'&&file==='266-a.html')return new URL('266.html',url).href;if(String(game.id)==='757'&&file==='757-f.html')return 'https://raw.esm.sh/gh/ParrrotVR/ultrapoolwebport@main/index2.html';if(String(game.id)==='77')return 'https://raw.esm.sh/gh/gn-math/html@main/77.html';if(String(game.id)==='796')return 'https://raw.esm.sh/gh/web-ports/SLENDYTUBBIES@main/1/index.html';if(String(game.id)==='112')return 'https://raw.esm.sh/gh/wnasmile/LAMAR@main/wordle/index.html';if(String(game.id)==='204')return 'https://raw.esm.sh/gh/bubbls/UGS-Assets@main/FNAW-main/index.html';if(String(game.id)==='276')return 'https://raw.esm.sh/gh/wnasmile/LAMAR@main/drift-boss/index.html';if(String(game.id)==='64')return 'https://raw.esm.sh/gh/wnasmile/LAMAR@main/backrooms/index.html';if(String(game.id)==='358')return 'https://raw.esm.sh/gh/fork-so-the-site-i-take-wont-be-deleted/bulbasaurchat.github.io@main/games/dadish3d/index.html';if(String(game.id)==='359')return 'https://raw.esm.sh/gh/fork-so-the-site-i-take-wont-be-deleted/bulbasaurchat.github.io@main/games/daily-dadish/index.html';if(String(game.id)==='375')return 'https://raw.esm.sh/gh/genizy/brainrot@main/2048-merge-run/index.html';if(String(game.id)==='94')return 'https://raw.esm.sh/gh/tty67hlt6jf6/j@main/index.html';if(String(game.id)==='468')return 'https://raw.esm.sh/gh/web-ports/hollow-knight@main/index.html';if(String(game.id)==='461')return 'https://raw.esm.sh/gh/Zumwaltboi68/3kh0-assets-net@ff73bc4b150bcc3d18fe719bdb50e4338742e4f9/slitherio/slitherio.html';if(String(game.id)==='531')return 'https://raw.esm.sh/gh/waycrosspublicmedia/whatver@f7553d1/spongebob-thekahrahtaysquid/index.html';return url}
+function canonicalGameSourceUrl(game,url){if(!game)return url;var file=fileName(url);if(game.name==='2048'&&file==='114-f.html')return new URL('114.html',url).href;if(String(game.id)==='266'&&file==='266-a.html')return new URL('266.html',url).href;if(String(game.id)==='757'&&file==='757-f.html')return 'https://raw.esm.sh/gh/ParrrotVR/ultrapoolwebport@main/index2.html';if(String(game.id)==='63')return 'https://raw.esm.sh/gh/angrybirdsjs/angrybirdsjs.github.io@main/index.html';if(String(game.id)==='77')return 'https://raw.esm.sh/gh/Unblocked-Games-786/Boxing-Random@gh-pages/index.html';if(String(game.id)==='109')return 'https://raw.esm.sh/gh/privacy-hehe/Tomb-run@main/Main.html';if(String(game.id)==='215')return 'https://raw.esm.sh/gh/genizy/web-port@main/bendy/index.html';if(String(game.id)==='796')return 'https://raw.esm.sh/gh/web-ports/SLENDYTUBBIES@main/1/index.html';if(String(game.id)==='112')return 'https://raw.esm.sh/gh/wnasmile/LAMAR@main/wordle/index.html';if(String(game.id)==='204')return 'https://raw.esm.sh/gh/bubbls/UGS-Assets@main/FNAW-main/index.html';if(String(game.id)==='276')return 'https://raw.esm.sh/gh/wnasmile/LAMAR@main/drift-boss/index.html';if(String(game.id)==='64')return 'https://raw.esm.sh/gh/wnasmile/LAMAR@main/backrooms/index.html';if(String(game.id)==='358')return 'https://raw.esm.sh/gh/fork-so-the-site-i-take-wont-be-deleted/bulbasaurchat.github.io@main/games/dadish3d/index.html';if(String(game.id)==='359')return 'https://raw.esm.sh/gh/fork-so-the-site-i-take-wont-be-deleted/bulbasaurchat.github.io@main/games/daily-dadish/index.html';if(String(game.id)==='375')return 'https://raw.esm.sh/gh/genizy/brainrot@main/2048-merge-run/index.html';if(String(game.id)==='94')return 'https://raw.esm.sh/gh/tty67hlt6jf6/j@main/index.html';if(String(game.id)==='468')return 'https://raw.esm.sh/gh/web-ports/hollow-knight@main/index.html';if(String(game.id)==='461')return 'https://raw.esm.sh/gh/Zumwaltboi68/3kh0-assets-net@ff73bc4b150bcc3d18fe719bdb50e4338742e4f9/slitherio/slitherio.html';if(String(game.id)==='531')return 'https://raw.esm.sh/gh/waycrosspublicmedia/whatver@f7553d1/spongebob-thekahrahtaysquid/index.html';return url}
 const isMinecraftGame=game=>{if(!game)return false;var nested=game.game&&typeof game.game==='object'?game.game:{};return /minecraft/i.test([game.name,game.title,game.slug,game.url,game.sourceUrl,game.gameUrl,nested.name,nested.title,nested.slug,nested.url,nested.sourceUrl,nested.gameUrl].join(' '))};
 function auditCounts(results){var counts={ready:0,review:0,broken:0};results.forEach(function(result){if(Object.prototype.hasOwnProperty.call(counts,result.status))counts[result.status]++});return counts}
 function resolveFeedUrl(value,token,base){
@@ -102,7 +102,7 @@ function rewriteHostedGameUrl(value){
     if(url.hostname==='game-cdn.poki.comsa'&&/^\/scripts\/prebid\//i.test(path))return 'data:text/javascript,';
     if(url.hostname==='img.poki.com'&&/\/bad-ice-cream(?:-2|-3)?-logo\.png$/i.test(path))return 'data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=';
     if((url.hostname==='gmes.invalid'||url.hostname==='raw.esm.sh')&&(/^\/images(?:@3[.]2[.]4)?\/loading_image_bird[.]png$/).test(path)){url.hostname='raw.esm.sh';url.protocol='https:';url.pathname='/gh/angrybirds-s4uk/angrybirdschrome-source-html5@main/images/loading_image_bird.png';return url.href}
-    if(url.hostname==='gmes.invalid'){var sourceBase='';try{sourceBase=new URL(document.baseURI).href}catch(error){}if(/raw[.]esm[.]sh\/gh\/wnasmile\/LAMAR@[^/]+\/bad-ice-cream(?:-2|-3)?\//i.test(sourceBase)&&/^(?:\.\/)?lng[.]txt(?:[?#].*)?$/i.test(original))return (window.__gmesGameAssetOrigin||location.origin)+'/gmes/compat/bad-ice-cream-lng.txt';return value}
+    if(url.hostname==='gmes.invalid'){var gameAssetRoot=window.__gmesGameAssetRoot;if(gameAssetRoot&&original.charAt(0)==='/'&&original.charAt(1)!=='/')return new URL(original.slice(1),gameAssetRoot).href;var sourceBase='';try{sourceBase=new URL(document.baseURI).href}catch(error){}if(/raw[.]esm[.]sh\/gh\/wnasmile\/LAMAR@[^/]+\/bad-ice-cream(?:-2|-3)?\//i.test(sourceBase)&&/^(?:\.\/)?lng[.]txt(?:[?#].*)?$/i.test(original))return (window.__gmesGameAssetOrigin||location.origin)+'/gmes/compat/bad-ice-cream-lng.txt';return value}
     if(url.hostname==='raw.esm.sh'&&/^\/gh\/wnasmile\/LAMAR@[^/]+\/bad-ice-cream(?:-2|-3)?\/lng\.txt$/i.test(path))return location.origin+'/gmes/compat/bad-ice-cream-lng.txt';
     if(url.hostname==='cdn.jsdelivr.net'){
       if(path.startsWith('/npm/'))path=path.slice(4);
@@ -148,7 +148,7 @@ function gameCompatibilityHtml(html,sourceUrl){
     html=html.replace(/<style\b[^>]*>[\s\S]*?<\/style\s*>/gi,function(style){return /\/cf-fonts\/s\/merriweather\//i.test(style)?'':style});
     html=html.replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi,function(script){return /window\.__CF\$cv\$params|\/cdn-cgi\/challenge-platform\/scripts\/jsd\/main\.js/i.test(script)?'':script});
   }
-  if(/\/boxing-random\/index\.html$/i.test(sourceUrl))html=html.replace(/<script\b(?=[^>]*\bsrc\s*=\s*(["'])\/js\/main\.js\1)[^>]*>\s*<\/script\s*>/i,'');
+  if(/\/Boxing-Random@gh-pages\/index\.html$/i.test(sourceUrl)){var boxingRootFix='<script id="gmes-boxing-random-root-path">window.__gmesGameAssetRoot='+JSON.stringify(resourceBaseUrl)+';<\/script>';html=html.replace(/<head\b[^>]*>/i,function(head){return head+boxingRootFix})}
   if(sourceBaseMatch){try{resourceBaseUrl=new URL(sourceBaseMatch[1]||sourceBaseMatch[2]||sourceBaseMatch[3],resourceBaseUrl).href}catch(error){}}
   if(gameFile==='7-f.html'){
     var jetpackBase='https://raw.esm.sh/gh/bubblfan/jride@475e65ec2f642cf50bb80f09f4f4188cf8c26faa/';
@@ -348,8 +348,8 @@ async function loadGames(){
     applyFilters();
     var params=new URLSearchParams(location.search),testGame=params.get('testGame');
     if(testGame&&testGame.toLowerCase()==='all'){
-      var search=params.get('testFilter')||'',idValues=(params.get('testIds')||'').split(',').map(function(value){return value.trim()}).filter(Boolean),idSet=new Set(idValues);
-      var selected=idSet.size?state.games.filter(function(game){return idSet.has(game.id)}):search?state.games.filter(function(game){return game.name.toLowerCase().indexOf(search.toLowerCase())!==-1}):state.games;
+      var search=params.get('testFilter')||'',filters=(params.get('testFilters')||'').split('|').map(function(value){return value.trim().toLowerCase()}).filter(Boolean),idValues=(params.get('testIds')||'').split(',').map(function(value){return value.trim()}).filter(Boolean),idSet=new Set(idValues);
+      var selected=idSet.size?state.games.filter(function(game){return idSet.has(game.id)}):filters.length?state.games.filter(function(game){var name=game.name.toLowerCase();return filters.some(function(filter){return name.indexOf(filter)!==-1})}):search?state.games.filter(function(game){return game.name.toLowerCase().indexOf(search.toLowerCase())!==-1}):state.games;
       runGameAudit(selected,{timeoutMs:clampParam(params.get('auditTimeout'),6000,3500,30000),concurrency:clampParam(params.get('auditConcurrency'),4,1,6)});
     }else if(testGame){
       var value=testGame.toLowerCase();
@@ -488,10 +488,10 @@ function updateAuditPanel(){
   panel.querySelector('.audit-summary').textContent=counts.ready+' loaded · '+counts.review+' check · '+counts.broken+' not loading';
   panel.querySelector('ol').innerHTML=auditRun.results.slice(-12).reverse().map(function(result){return '<li class="audit-'+result.status+'"><button type="button" data-audit-play="'+escapeHtml(result.id)+'"><b>'+escapeHtml(result.name)+'</b><span>'+escapeHtml(result.label)+'</span></button></li>'}).join('');
   if(auditRun.forcePersist||!auditRun.running||auditRun.completed===0||auditRun.completed%20===0){
-    try{localStorage.setItem('gmes-game-audit-v1',JSON.stringify({auditVersion:'20261001-audit62',updatedAt:new Date().toISOString(),startedAt:auditRun.startedAt,finishedAt:auditRun.running?null:new Date().toISOString(),running:auditRun.running,active:auditRun.active,total:auditRun.total,completed:auditRun.completed,counts:counts,results:auditRun.results.map(function(result){var copy=Object.assign({},result);delete copy.game;return copy})}))}catch(error){}
+    try{localStorage.setItem('gmes-game-audit-v1',JSON.stringify({auditVersion:'20261001-audit66',updatedAt:new Date().toISOString(),startedAt:auditRun.startedAt,finishedAt:auditRun.running?null:new Date().toISOString(),running:auditRun.running,active:auditRun.active,total:auditRun.total,completed:auditRun.completed,counts:counts,results:auditRun.results.map(function(result){var copy=Object.assign({},result);delete copy.game;return copy})}))}catch(error){}
     auditRun.forcePersist=false;
   }
-  window.GMESGameAudit={auditVersion:'20261001-audit62',running:auditRun.running,total:auditRun.total,completed:auditRun.completed,counts:counts,results:auditRun.results};
+  window.GMESGameAudit={auditVersion:'20261001-audit66',running:auditRun.running,total:auditRun.total,completed:auditRun.completed,counts:counts,results:auditRun.results};
 }
 function readSavedAudit(){try{return JSON.parse(localStorage.getItem('gmes-game-audit-v1')||'null')}catch(error){return null}}
 function downloadSavedAudit(saved){
@@ -525,7 +525,7 @@ function showSavedAudit(){
 }
 function downloadAuditResults(){
   var counts={ready:0,review:0,broken:0};auditRun.results.forEach(function(result){counts[result.status]++});
-  var report={auditVersion:'20261001-audit62',startedAt:auditRun.startedAt,finishedAt:auditRun.running?null:new Date().toISOString(),total:auditRun.total,completed:auditRun.completed,counts:counts,results:auditRun.results.map(function(result){var copy=Object.assign({},result);delete copy.game;return copy})};
+  var report={auditVersion:'20261001-audit66',startedAt:auditRun.startedAt,finishedAt:auditRun.running?null:new Date().toISOString(),total:auditRun.total,completed:auditRun.completed,counts:counts,results:auditRun.results.map(function(result){var copy=Object.assign({},result);delete copy.game;return copy})};
   var link=document.createElement('a'),url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}));link.href=url;link.download='gmes-game-audit.json';document.body.appendChild(link);link.click();link.remove();setTimeout(function(){URL.revokeObjectURL(url)},1000);
 }
 async function inspectGame(game,timeoutMs){
@@ -577,8 +577,8 @@ async function inspectGame(game,timeoutMs){
     }else if(evidence){
       status='review';
       label=visual?'Game rendered; '+(blockingErrors.length+blockingResources.length)+' issue(s) to review':signals.graphics>0?'Game page graphics appeared; verify gameplay manually':signals.interactive>=3?'Game controls appeared without a detected render surface':'Game text appeared without a detected render surface';
-    }else if(blockingErrors.length)label=blockingErrors[0]
-    else if(blockingResources.length)label='Resource failed: '+blockingResources[0]
+    }else if(blockingErrors.length)label=blockingErrors[0]+(blockingResources.length?' · Resources failed: '+blockingResources.slice(0,3).join('; '):'')
+    else if(blockingResources.length)label='Resources failed: '+blockingResources.slice(0,3).join('; ')
     else if(!signals.loaded||!loadEvent){status='review';label='Game page did not finish loading within '+Math.round(probeTimeoutMs/1000)+'s; check again'}
     else if(timedOut)label='No screen or player detected after '+Math.round(probeTimeoutMs/1000)+'s';
     if(game.url==='5-f.html'&&status==='ready'&&!levelStarted){status='review';label='Menu rendered; sample level did not start'}
@@ -591,7 +591,7 @@ async function runGameAudit(games=state.games,options){
   if(auditRun.running)return;
   var params=new URLSearchParams(location.search),saved=params.get('resume')==='1'?readSavedAudit():null,reportedTrouble=/gladihoppers|ovo 3 dimensions|jetpack joyride|gobble|ice dodo|boxing random|papa['’]s|\bvex\b/i;
   games=games.slice().sort(function(a,b){return Number(!reportedTrouble.test(a.name))-Number(!reportedTrouble.test(b.name))});
-  if(saved&&saved.auditVersion!=='20261001-audit62')saved=null;
+  if(saved&&saved.auditVersion!=='20261001-audit66')saved=null;
   var total=games.length,selectedIds=new Set(games.map(function(game){return String(game.id)})),priorResults=saved&&Array.isArray(saved.results)?saved.results.filter(function(result){return selectedIds.has(String(result.id))&&!isMinecraftGame(result)}):[],completedIds=new Set(priorResults.map(function(result){return String(result.id)}));
   if(priorResults.length)games=games.filter(function(game){return !completedIds.has(String(game.id))});else priorResults=[];
   auditRun.running=true;auditRun.stopRequested=false;auditRun.results=priorResults;auditRun.total=total;auditRun.completed=priorResults.length;auditRun.active=0;auditRun.startedAt=(saved&&saved.startedAt)||new Date().toISOString();auditRun.forcePersist=true;createAuditPanel();updateAuditPanel();
