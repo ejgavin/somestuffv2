@@ -1,4 +1,14 @@
 (function () {
+  if (new URLSearchParams(location.search).get('frameOnly') === '1') {
+    const style = document.createElement('style');
+    style.textContent =
+      '.site-header,#home,.viewer-bar,#viewerExitImmersive{display:none!important}' +
+      'html,body{overflow:hidden;background:#000}' +
+      '#fw{position:fixed!important;inset:0!important;z-index:9999!important}' +
+      '#fw .viewer-frame{position:absolute;inset:0}';
+    document.documentElement.appendChild(style);
+  }
+
   function cloak() {
     const game = typeof state !== 'undefined' ? state.current : null;
 
@@ -17,6 +27,7 @@
     url.search = '';
     url.hash = '';
     url.searchParams.set('testGame', game.id);
+    url.searchParams.set('frameOnly', '1');
 
     const doc = win.document;
     doc.title = 'Google Classroom';
