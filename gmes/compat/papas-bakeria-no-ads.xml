@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<response>
+  <pre_image></pre_image><pre_link></pre_link><pre_uselink>false</pre_uselink><pre_dim>640x480</pre_dim><pre_delay>0</pre_delay>
+  <int_image></int_image><int_link></int_link><int_uselink>false</int_uselink><int_dim>640x480</int_dim><int_delay>0</int_delay>
+  <alt_image></alt_image><alt_link></alt_link><alt_uselink>false</alt_uselink><alt_dim>640x480</alt_dim><alt_delay>0</alt_delay>
+  <new_image></new_image><new_link></new_link><new_uselink>false</new_uselink><new_usecont>false</new_usecont>
+  <promo1_image></promo1_image><promo1_link></promo1_link><promo1_uselink>false</promo1_uselink><promo1_usecont>false</promo1_usecont>
+  <promo2_image></promo2_image><promo2_link></promo2_link><promo2_uselink>false</promo2_uselink><promo2_usecont>false</promo2_usecont>
+  <version>1.0</version><ato>10</ato><bto>5</bto><success>true</success>
+</response>

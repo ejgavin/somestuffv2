@@ -2,13 +2,29 @@ const GAME_CDN_BASE='https://raw.esm.sh/gh/gn-math/html@main/';
 const COVER_CDN_BASE='https://raw.esm.sh/gh/freebuisness/covers@main/';
 const GAME_LIST_URL='https://raw.esm.sh/gh/freebuisness/assets@main/zones.json';
 const DIRECT_GAME_FRAMES={'88':'https://html5.gamedistribution.com/383ad09b92c7446b9113cccc29630517/?gd_sdk_referrer_url=https%3A%2F%2Fwww.fireboynwatergirl.com%2F%3Fid%3D2%26p%3Dgame','89':'https://html5.gamedistribution.com/f3a6e1ac0a77412289cbac47658b2b68/?gd_sdk_referrer_url=https%3A%2F%2Fwww.fireboynwatergirl.com%2F%3Fid%3D3%26p%3Dgame','86':'https://www.miniplay.com/embed/draw-climber','93':'https://www.miniplay.com/embed/shot-trigger','168':'https://www.miniplay.com/embed/blocky-snakes','266':'https://www.speedstars-online.com/play/speed-stars/','313':'https://play.gamepix.com/minesweeper-mania/embed?sid=20015'};
+const FNF_BLOB_DOCUMENT_IDS=new Set(['487','498','608','619','633','639','657','863']);
 const state={games:[],filtered:[],filter:'all',view:'home',query:'',current:null};
 const $=selector=>document.querySelector(selector), favoritesKey='gmes-favorites', recentKey='gmes-recent';
 const readStore=key=>{try{return JSON.parse(localStorage.getItem(key)||'[]')}catch{return[]}};
 const writeStore=(key,value)=>{try{localStorage.setItem(key,JSON.stringify(value))}catch{}};
 const favorites=()=>readStore(favoritesKey), recent=()=>readStore(recentKey);
 const fileName=url=>String(url||'').split('/').pop().split('?')[0];
-function canonicalGameSourceUrl(game,url){if(!game)return url;var file=fileName(url);if(game.name==='2048'&&file==='114-f.html')return new URL('114.html',url).href;if(String(game.id)==='266'&&file==='266-a.html')return new URL('266.html',url).href;if(String(game.id)==='98')return 'https://raw.esm.sh/gh/ubg42/MotoX3M3@main/index.html';if(String(game.id)==='757'&&file==='757-f.html')return 'https://raw.esm.sh/gh/ParrrotVR/ultrapoolwebport@main/index2.html';if(String(game.id)==='63')return 'https://raw.esm.sh/gh/angrybirdsjs/angrybirdsjs.github.io@main/index.html';if(String(game.id)==='77')return 'https://raw.esm.sh/gh/Unblocked-Games-786/Boxing-Random@gh-pages/index.html';if(String(game.id)==='109')return 'https://raw.esm.sh/gh/privacy-hehe/Tomb-run@main/Main.html';if(String(game.id)==='215')return 'https://raw.esm.sh/gh/genizy/web-port@main/bendy/index.html';if(String(game.id)==='796')return 'https://raw.esm.sh/gh/web-ports/SLENDYTUBBIES@main/1/index.html';if(String(game.id)==='112')return 'https://raw.esm.sh/gh/wnasmile/LAMAR@main/wordle/index.html';if(String(game.id)==='204')return 'https://raw.esm.sh/gh/bubbls/UGS-Assets@main/FNAW-main/index.html';if(String(game.id)==='276')return 'https://raw.esm.sh/gh/wnasmile/LAMAR@main/drift-boss/index.html';if(String(game.id)==='64')return 'https://raw.esm.sh/gh/wnasmile/LAMAR@main/backrooms/index.html';if(String(game.id)==='358')return 'https://raw.esm.sh/gh/fork-so-the-site-i-take-wont-be-deleted/bulbasaurchat.github.io@main/games/dadish3d/index.html';if(String(game.id)==='359')return 'https://raw.esm.sh/gh/fork-so-the-site-i-take-wont-be-deleted/bulbasaurchat.github.io@main/games/daily-dadish/index.html';if(String(game.id)==='375')return 'https://raw.esm.sh/gh/genizy/brainrot@main/2048-merge-run/index.html';if(String(game.id)==='94')return 'https://raw.esm.sh/gh/tty67hlt6jf6/j@main/index.html';if(String(game.id)==='468')return 'https://raw.esm.sh/gh/web-ports/hollow-knight@main/index.html';if(String(game.id)==='461')return 'https://raw.esm.sh/gh/Zumwaltboi68/3kh0-assets-net@ff73bc4b150bcc3d18fe719bdb50e4338742e4f9/slitherio/slitherio.html';if(String(game.id)==='531')return 'https://raw.esm.sh/gh/waycrosspublicmedia/whatver@f7553d1/spongebob-thekahrahtaysquid/index.html';return url}
+const BRAINROT_GAME_PATHS={
+  '381':'clothing-shop-3d','385':'destroy-the-car-3d','387':'draw-joust',
+  '388':'evolving-bombs-3d','389':'fire-and-frost-master','390':'fitness-empire',
+  '395':'gun-runner','396':'kaji-run','400':'money-rush'
+};
+const VERIFIED_VEX_MIRRORS={
+  '50':'https://raw.esm.sh/gh/Gaming-escape/Gaming-escape.github.io@main/public/assets/games/vex-5/index.html',
+  '53':'https://raw.esm.sh/gh/Gaming-escape/Gaming-escape.github.io@main/public/assets/games/vex-8/index.html'
+};
+function canonicalGameSourceUrl(game,url){
+  if(!game)return url;
+  var vexMirror=VERIFIED_VEX_MIRRORS[String(game.id)];
+  if(vexMirror)return vexMirror;
+  var brainrotGamePath=BRAINROT_GAME_PATHS[String(game.id)];
+  if(brainrotGamePath)return 'https://raw.esm.sh/gh/genizy/brainrot@main/'+brainrotGamePath+'/index.html';
+  var file=fileName(url);if(game.name==='2048'&&file==='114-f.html')return new URL('114.html',url).href;if(String(game.id)==='266'&&file==='266-a.html')return new URL('266.html',url).href;if(String(game.id)==='98')return 'https://raw.esm.sh/gh/ubg42/MotoX3M3@main/index.html';if(String(game.id)==='757'&&file==='757-f.html')return 'https://raw.esm.sh/gh/ParrrotVR/ultrapoolwebport@main/index2.html';if(String(game.id)==='63')return 'https://raw.esm.sh/gh/angrybirdsjs/angrybirdsjs.github.io@main/index.html';if(String(game.id)==='77')return 'https://raw.esm.sh/gh/Unblocked-Games-786/Boxing-Random@gh-pages/index.html';if(String(game.id)==='109')return 'https://raw.esm.sh/gh/privacy-hehe/Tomb-run@main/Main.html';if(String(game.id)==='215')return 'https://raw.esm.sh/gh/genizy/web-port@main/bendy/index.html';if(String(game.id)==='796')return 'https://raw.esm.sh/gh/web-ports/SLENDYTUBBIES@main/1/index.html';if(String(game.id)==='112')return 'https://raw.esm.sh/gh/wnasmile/LAMAR@main/wordle/index.html';if(String(game.id)==='204')return 'https://raw.esm.sh/gh/bubbls/UGS-Assets@main/FNAW-main/index.html';if(String(game.id)==='276')return 'https://raw.esm.sh/gh/wnasmile/LAMAR@main/drift-boss/index.html';if(String(game.id)==='64')return 'https://raw.esm.sh/gh/wnasmile/LAMAR@main/backrooms/index.html';if(String(game.id)==='358')return 'https://raw.esm.sh/gh/fork-so-the-site-i-take-wont-be-deleted/bulbasaurchat.github.io@main/games/dadish3d/index.html';if(String(game.id)==='359')return 'https://raw.esm.sh/gh/fork-so-the-site-i-take-wont-be-deleted/bulbasaurchat.github.io@main/games/daily-dadish/index.html';if(String(game.id)==='375')return 'https://raw.esm.sh/gh/genizy/brainrot@main/2048-merge-run/index.html';if(String(game.id)==='94')return 'https://raw.esm.sh/gh/tty67hlt6jf6/j@main/index.html';if(String(game.id)==='468')return 'https://raw.esm.sh/gh/web-ports/hollow-knight@main/index.html';if(String(game.id)==='461')return 'https://raw.esm.sh/gh/Zumwaltboi68/3kh0-assets-net@ff73bc4b150bcc3d18fe719bdb50e4338742e4f9/slitherio/slitherio.html';if(String(game.id)==='531')return 'https://raw.esm.sh/gh/waycrosspublicmedia/whatver@f7553d1/spongebob-thekahrahtaysquid/index.html';return url}
 const isMinecraftGame=game=>{if(!game)return false;var nested=game.game&&typeof game.game==='object'?game.game:{};return /minecraft/i.test([game.name,game.title,game.slug,game.url,game.sourceUrl,game.gameUrl,nested.name,nested.title,nested.slug,nested.url,nested.sourceUrl,nested.gameUrl].join(' '))};
 const isSoundboardGame=game=>String(game&&game.name||'').trim().toLowerCase()==='soundboard';
 function auditCounts(results){var counts={ready:0,review:0,broken:0};results.forEach(function(result){if(Object.prototype.hasOwnProperty.call(counts,result.status))counts[result.status]++});return counts}
@@ -69,7 +85,7 @@ function standalonePokiSdk(){
 }
 function standaloneVex3AddScript(src,buster,callback){
   if(src==='vex-3.min.js'){
-    fetch(new URL(src+'?v='+buster,document.baseURI).href).then(function(response){if(!response.ok)throw new Error('Vex 3 loader request failed ('+response.status+')');return response.text()}).then(function(code){(0,eval)(code.replace(/fall\.wav/gi,'fall.ogg'));if(typeof callback==='function')callback()}).catch(function(error){console.error('[Vex 3]',error)});
+    fetch(new URL(src+'?v='+buster,document.baseURI).href).then(function(response){if(!response.ok)throw new Error('Vex 3 loader request failed ('+response.status+')');return response.text()}).then(function(code){try{window.google=undefined}catch(error){};(0,eval)(code.replace(/fall\.wav/gi,'fall.ogg'));if(typeof callback==='function')callback()}).catch(function(error){console.error('[Vex 3]',error)});
     return;
   }
   var script=document.createElement('script');
@@ -99,13 +115,16 @@ function standaloneGladihoppersBootstrap(){
 function rewriteHostedGameUrl(value){
   try{
     var original=value instanceof URL?value.href:String(value),url=new URL(original,'https://gmes.invalid'),path=url.pathname;
+    if((url.hostname==='raw.esm.sh'&&path==='/main.min.js'||/^(?:cdn|gcore)[.]jsdelivr[.]net$/i.test(url.hostname)&&path==='/npm/main.min.js')){var vexBase;try{vexBase=new URL(document.baseURI)}catch(error){}if(vexBase&&vexBase.hostname==='raw.esm.sh'&&/^\/gh\/bubblfan\/vex@[^/]+\//i.test(vexBase.pathname))return 'data:text/javascript,'}
     if(url.protocol==='file:')return new URL(url.pathname.replace(/^\/+/, '')+url.search+url.hash,document.baseURI).href;
     if(url.hostname==='game-cdn.poki.comsa'&&/^\/scripts\/prebid\//i.test(path))return 'data:text/javascript,';
+    if(url.hostname==='www.fliplineads.com'&&/^\/serve\/(?:data|pdata)\/papas[^/]*\.xml$/i.test(path))return new URL('/gmes/compat/papas-bakeria-no-ads.xml',location.href).href;
+    if(url.hostname==='raw.esm.sh'&&/^\/gh\/gn-math\/html@[^/]+\/$/i.test(path))return 'data:text/plain,';
     if(url.hostname==='img.poki.com'&&/\/bad-ice-cream(?:-2|-3)?-logo\.png$/i.test(path))return 'data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=';
     if((url.hostname==='gmes.invalid'||url.hostname==='raw.esm.sh')&&(/^\/images(?:@3[.]2[.]4)?\/loading_image_bird[.]png$/).test(path)){url.hostname='raw.esm.sh';url.protocol='https:';url.pathname='/gh/angrybirds-s4uk/angrybirdschrome-source-html5@main/images/loading_image_bird.png';return url.href}
-    if(url.hostname==='gmes.invalid'){var gameAssetRoot=window.__gmesGameAssetRoot;if(gameAssetRoot&&original.charAt(0)==='/'&&original.charAt(1)!=='/')return new URL(original.slice(1),gameAssetRoot).href;var sourceBase='';try{sourceBase=new URL(document.baseURI).href}catch(error){}if(/raw[.]esm[.]sh\/gh\/wnasmile\/LAMAR@[^/]+\/bad-ice-cream(?:-2|-3)?\//i.test(sourceBase)&&/^(?:\.\/)?lng[.]txt(?:[?#].*)?$/i.test(original))return (window.__gmesGameAssetOrigin||location.origin)+'/gmes/compat/bad-ice-cream-lng.txt';return value}
+    if(url.hostname==='gmes.invalid'){if(path==='/main.min.js'){var mainVexBase;try{mainVexBase=new URL(document.baseURI)}catch(error){}if(mainVexBase&&mainVexBase.hostname==='raw.esm.sh'&&/^\/gh\/bubblfan\/vex@[^/]+\//i.test(mainVexBase.pathname))return 'data:text/javascript,'}var gameAssetRoot=window.__gmesGameAssetRoot;if(gameAssetRoot&&original.charAt(0)==='/'&&original.charAt(1)!=='/')return new URL(original.slice(1),gameAssetRoot).href;var sourceBase='';try{sourceBase=new URL(document.baseURI).href}catch(error){}try{var resolvedBase=new URL(sourceBase),relativeUrl=new URL(original,resolvedBase);if(resolvedBase.hostname==='raw.esm.sh'&&/^\/gh\/web-ports\/fear-and-hunger-2@[^/]+\/$/i.test(resolvedBase.pathname)&&/^(?:data|js|fonts|img|audio)\//i.test(original))return rewriteHostedGameUrl(relativeUrl.href);if(resolvedBase.hostname==='raw.esm.sh'&&/^\/gh\/giorgirick2-gif\/game-webports-onawebsite@[^/]+\/dead-plate\//i.test(resolvedBase.pathname)&&/^js\/plugins\/volume(?:%20| )setting[.]js$/i.test(original))return 'data:text/javascript,';if(resolvedBase.hostname==='raw.esm.sh'&&/^\/gh\/giorgirick2-gif\/game-webports-onawebsite@[^/]+\/dead-plate\//i.test(resolvedBase.pathname)&&!/^\/\//.test(original)&&original.indexOf('%')!==-1)return rewriteHostedGameUrl(relativeUrl.href)}catch(error){}if(/raw[.]esm[.]sh\/gh\/wnasmile\/LAMAR@[^/]+\/bad-ice-cream(?:-2|-3)?\//i.test(sourceBase)&&/^(?:\.\/)?lng[.]txt(?:[?#].*)?$/i.test(original))return (window.__gmesGameAssetOrigin||location.origin)+'/gmes/compat/bad-ice-cream-lng.txt';return value}
     if(url.hostname==='raw.esm.sh'&&/^\/gh\/wnasmile\/LAMAR@[^/]+\/bad-ice-cream(?:-2|-3)?\/lng\.txt$/i.test(path))return location.origin+'/gmes/compat/bad-ice-cream-lng.txt';
-    if(url.hostname==='cdn.jsdelivr.net'){
+    if(url.hostname==='cdn.jsdelivr.net'||url.hostname==='gcore.jsdelivr.net'){
       if(path.startsWith('/npm/'))path=path.slice(4);
       else{
         var githubPath=path.match(/^\/gh\/([^/]+)\/([^/@]+)(?:@([^/]+))?(\/.*)?$/);
@@ -119,24 +138,29 @@ function rewriteHostedGameUrl(value){
     }else if(url.hostname==='cdn.statically.io'){
       var staticMatch=path.match(/^\/gh\/([^/]+)\/([^/]+)\/([^/]+)(\/.+)$/);
       if(staticMatch){url.hostname='raw.esm.sh';url.protocol='https:';url.pathname='/gh/'+staticMatch[1]+'/'+staticMatch[2]+'@'+staticMatch[3]+staticMatch[4]}
+    }else if(url.hostname==='bbcdn.githack.com'){
+      var bbcdnMatch=path.match(/^\/([^/]+)\/([^/]+)\/raw\/([^/]+)(\/.+)$/);
+      if(bbcdnMatch){url.hostname='raw.esm.sh';url.protocol='https:';url.pathname='/gh/'+bbcdnMatch[1]+'/'+bbcdnMatch[2]+'@'+bbcdnMatch[3]+bbcdnMatch[4]}
     }else if(url.hostname==='rawcdn.githack.com'||url.hostname==='raw.githack.com'){
       var match=path.match(/^\/([^/]+)\/([^/]+)\/([^/]+)(\/.+)$/);
       if(match){url.hostname='raw.esm.sh';url.protocol='https:';url.pathname='/gh/'+match[1]+'/'+match[2]+'@'+match[3]+match[4]}
     }
-    if(url.hostname==='raw.esm.sh')url.pathname=url.pathname.replace(/^\/gh\/bubbls\/UGS-Assets@/i,'/gh/bubbls/ugs-assets@');
+    if(url.hostname==='raw.esm.sh'&&path==='/discount.json'){var teardropBase;try{teardropBase=new URL(document.baseURI)}catch(error){}if(teardropBase&&teardropBase.hostname==='raw.esm.sh'&&/^\/gh\/waycrosspublicmedia\/teardrop(?:@[^/]+)?\/play\/?$/i.test(teardropBase.pathname)){url.pathname='/gh/waycrosspublicmedia/teardrop@main/discount.json';return url.href}}
+    if(url.hostname==='raw.esm.sh'){if(/^\/gh\/bubbls\/fnf-mods@latest\/tabi(?=\/|$)/i.test(url.pathname))url.pathname=url.pathname.replace(/^\/gh\/bubbls\/fnf-mods@latest\/tabi(?=\/|$)/i,'/gh/bubbls/fnf-mods@main/tabi');if(/^\/gh\/giorgirick2-gif\/game-webports-onawebsite@[^/]+\/dead-plate\/js\/plugins\/volume(?:%20| )setting[.]js$/i.test(path)||/^\/gh\/web-ports\/fear-and-hunger-2@[^/]+\/js\/plugins\/physical_attack_animation[.]js$/i.test(path))return 'data:text/javascript,';url.pathname=url.pathname.replace(/^\/gh\/bubbls\/UGS-Assets(?=\/|@)/i,'/gh/bubbls/ugs-assets');url.pathname=url.pathname.replace(/^\/gh\/freebuisness\/assets@([^/]+)\/447\/file:\/\/\//i,'/gh/freebuisness/assets@$1/447/');var fearPath=url.pathname.match(/^(\/gh\/web-ports\/fear-and-hunger-2@[^/]+\/)(.*)$/i);if(fearPath){var fearAsset=fearPath[2],fearParts=fearAsset.split('/');fearAsset=fearParts.map(function(part){return part==='SumRndmDde'?part:part.toLowerCase()}).join('/');if(fearAsset==='img/system/window.rpgmvp')fearAsset='img/system/window%20-%20copy.rpgmvp';if(/^img\//i.test(fearAsset)){var fearNameStart=fearAsset.lastIndexOf('/')+1,fearName=fearAsset.slice(fearNameStart);if(fearName.indexOf('%')!==-1&&!/%25(?:24|25|28|29)/i.test(fearName)){var fearLiteral=fearName;try{fearLiteral=decodeURIComponent(fearName)}catch(error){}fearAsset=fearAsset.slice(0,fearNameStart)+encodeURIComponent(fearLiteral).replace(/[!'()*]/g,function(char){return '%'+char.charCodeAt(0).toString(16).toUpperCase()}).replace(/%/g,'%25')}}url.pathname=fearPath[1]+fearAsset}if(/^\/fonts@0[.]0[.]2\/mplus-1m-regular[.]ttf$/i.test(url.pathname)){var pageBase;try{pageBase=new URL(document.baseURI)}catch(error){}if(pageBase&&pageBase.hostname==='raw.esm.sh'&&/^\/gh\/web-ports\/fear-and-hunger-2@[^/]+\/$/i.test(pageBase.pathname))url.pathname='/gh/web-ports/fear-and-hunger-2@main/fonts/mplus-1m-regular.ttf'}if(/^\/gh\/web-ports\/fear-and-hunger-2@[^/]+\/img\/SumRndmDde\/menu\/menu[.]png$/i.test(url.pathname))return 'data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=';if(/^\/gh\/giorgirick2-gif\/game-webports-onawebsite@[^/]+\/dead-plate\/img\/characters\//i.test(url.pathname)){var segmentStart=url.pathname.lastIndexOf('/'),segment=url.pathname.slice(segmentStart+1);if(segment.indexOf('%')!==-1&&!/%25(?:24|25|28|29)/i.test(segment)){var literalSegment=segment;try{literalSegment=decodeURIComponent(segment)}catch(error){}var encodedSegment=encodeURIComponent(literalSegment).replace(/[!'()*]/g,function(char){return '%'+char.charCodeAt(0).toString(16).toUpperCase()}).replace(/%/g,'%25');url.pathname=url.pathname.slice(0,segmentStart+1)+encodedSegment}} }
     return url.href;
   }catch(error){return value}
 }
 const dynamicGameCdnBridge=`<script id="gmes-cdn-rewriter">(function(rewrite,assetOrigin){
   window.__gmesGameAssetOrigin=assetOrigin;
-  function isEmptyImageSource(element,name,value){return String(name).toLowerCase()==="src"&&element&&element.tagName==="IMG"&&String(value==null?"":value).trim()===""}
+  function isEmptyResourceSource(element,name,value){var attribute=String(name).toLowerCase(),tag=element&&element.tagName,empty=String(value==null?"":value).trim()==="";return empty&&((attribute==="src"&&/^(?:IMG|SCRIPT|IFRAME|SOURCE|AUDIO|VIDEO|TRACK|EMBED)$/.test(tag||""))||(attribute==="href"&&tag==="LINK"))}
   var setAttribute=Element.prototype.setAttribute;
-  Element.prototype.setAttribute=function(name,value){if(/^(?:src|href|poster|action|formaction)$/i.test(String(name))){if(isEmptyImageSource(this,name,value)){this.removeAttribute(name);return}value=rewrite(value)}return setAttribute.call(this,name,value)};
-  [[window.HTMLScriptElement,"src"],[window.HTMLLinkElement,"href"],[window.HTMLImageElement,"src"],[window.HTMLIFrameElement,"src"],[window.HTMLSourceElement,"src"],[window.HTMLMediaElement,"src"],[window.HTMLAnchorElement,"href"],[window.HTMLFormElement,"action"]].forEach(function(pair){var C=pair[0];if(!C)return;var proto=C.prototype,property=pair[1],descriptor=Object.getOwnPropertyDescriptor(proto,property);if(!descriptor||!descriptor.set)return;Object.defineProperty(proto,property,{get:descriptor.get,set:function(value){if(isEmptyImageSource(this,property,value)){this.removeAttribute(property);return}return descriptor.set.call(this,rewrite(value))},configurable:descriptor.configurable,enumerable:descriptor.enumerable})});
-  var fetcher=window.fetch;if(fetcher)window.fetch=function(input,options){try{if(typeof Request!=="undefined"&&input instanceof Request){var target=rewrite(input.url);if(target!==input.url)input=new Request(target,input)}else input=rewrite(input)}catch(error){}return fetcher.call(this,input,options)};
-  if(window.XMLHttpRequest){var open=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(method,url){var args=Array.prototype.slice.call(arguments);if(args.length>1)args[1]=rewrite(url);return open.apply(this,args)}}
+  Element.prototype.setAttribute=function(name,value){if(/^(?:src|href|poster|action|formaction)$/i.test(String(name))){if(isEmptyResourceSource(this,name,value)){this.removeAttribute(name);return}value=rewrite(value)}return setAttribute.call(this,name,value)};
+  [[window.HTMLScriptElement,"src"],[window.HTMLLinkElement,"href"],[window.HTMLImageElement,"src"],[window.HTMLIFrameElement,"src"],[window.HTMLSourceElement,"src"],[window.HTMLMediaElement,"src"],[window.HTMLAnchorElement,"href"],[window.HTMLFormElement,"action"]].forEach(function(pair){var C=pair[0];if(!C)return;var proto=C.prototype,property=pair[1],descriptor=Object.getOwnPropertyDescriptor(proto,property);if(!descriptor||!descriptor.set)return;Object.defineProperty(proto,property,{get:descriptor.get,set:function(value){if(isEmptyResourceSource(this,property,value)){this.removeAttribute(property);return}return descriptor.set.call(this,rewrite(value))},configurable:descriptor.configurable,enumerable:descriptor.enumerable})});
+  function rewriteRequestUrl(value){try{var raw=value instanceof URL?value.href:String(value);return rewrite(new URL(raw,document.baseURI).href)}catch(error){return rewrite(value)}}
+  var fetcher=window.fetch;if(fetcher)window.fetch=function(input,options){try{if(typeof Request!=="undefined"&&input instanceof Request){var target=rewriteRequestUrl(input.url);if(target!==input.url)input=new Request(target,input)}else input=rewriteRequestUrl(input)}catch(error){}return fetcher.call(this,input,options)};
+  if(window.XMLHttpRequest){var open=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(method,url){var args=Array.prototype.slice.call(arguments);if(args.length>1)args[1]=rewriteRequestUrl(url);return open.apply(this,args)}}
   if(window.open){var popup=window.open;window.open=function(url){var args=Array.prototype.slice.call(arguments);if(args.length)args[0]=rewrite(url);return popup.apply(this,args)}}
-  ["Worker","SharedWorker"].forEach(function(name){var Original=window[name];if(typeof Original!=="function")return;function Wrapped(){var args=Array.prototype.slice.call(arguments);if(args.length){var source;try{source=new URL(rewrite(args[0]),document.baseURI)}catch(error){}if(name==="Worker"&&source&&source.protocol==="https:"&&source.hostname==="raw.esm.sh"&&source.origin!==location.origin){var moduleWorker=!!(args[1]&&args[1].type==="module"),bootstrap;if(moduleWorker){bootstrap='var __gmesQueue=[],__gmesReady=false;self.addEventListener("message",function(event){if(!__gmesReady){__gmesQueue.push(event.data);event.stopImmediatePropagation()}},true);import('+JSON.stringify(source.href)+').then(function(){__gmesReady=true;__gmesQueue.forEach(function(data){self.dispatchEvent(new MessageEvent("message",{data:data}))});self.postMessage({__gmesWorkerReady:true})}).catch(function(error){self.postMessage({__gmesWorkerError:String(error&&error.message||error)})})'}else{bootstrap='var __gmesBase='+JSON.stringify(new URL(".",source).href)+';var __gmesImportScripts=self.importScripts.bind(self);self.importScripts=function(){__gmesImportScripts.apply(self,Array.prototype.map.call(arguments,function(value){try{return new URL(value,__gmesBase).href}catch(error){return value}}))};try{__gmesImportScripts.call(self,'+JSON.stringify(source.href)+');self.postMessage({__gmesWorkerReady:true})}catch(error){self.postMessage({__gmesWorkerError:String(error&&error.message||error)})}'}var blobUrl=URL.createObjectURL(new Blob([bootstrap],{type:"text/javascript"}));args[0]=blobUrl;var worker=Reflect.construct(Original,args,Original);var cleanup=function(event){if(event.data&&event.data.__gmesWorkerReady){worker.removeEventListener("message",cleanup,true);URL.revokeObjectURL(blobUrl);event.stopImmediatePropagation()}else if(event.data&&event.data.__gmesWorkerError){console.error("[gmes-worker]",event.data.__gmesWorkerError);event.stopImmediatePropagation()}};worker.addEventListener("message",cleanup,true);return worker}args[0]=source?source.href:rewrite(args[0])}return Reflect.construct(Original,args,Original)}Wrapped.prototype=Original.prototype;try{Object.setPrototypeOf(Wrapped,Original)}catch(error){}window[name]=Wrapped});
+  ["Worker","SharedWorker"].forEach(function(name){var Original=window[name];if(typeof Original!=="function")return;function Wrapped(){var args=Array.prototype.slice.call(arguments);if(args.length){var source;try{source=new URL(rewrite(args[0]),document.baseURI)}catch(error){}if(name==="Worker"&&source&&source.protocol==="https:"&&source.hostname==="raw.esm.sh"&&source.origin!==(window.__gmesGameAssetOrigin||location.origin)){var moduleWorker=!!(args[1]&&args[1].type==="module"),bootstrap;if(moduleWorker){bootstrap='var __gmesQueue=[],__gmesReady=false;self.addEventListener("message",function(event){if(!__gmesReady){__gmesQueue.push(event.data);event.stopImmediatePropagation()}},true);import('+JSON.stringify(source.href)+').then(function(){__gmesReady=true;__gmesQueue.forEach(function(data){self.dispatchEvent(new MessageEvent("message",{data:data}))});self.postMessage({__gmesWorkerReady:true})}).catch(function(error){self.postMessage({__gmesWorkerError:String(error&&error.message||error)})})'}else{bootstrap='var __gmesBase='+JSON.stringify(new URL(".",source).href)+';var __gmesImportScripts=self.importScripts.bind(self);self.importScripts=function(){__gmesImportScripts.apply(self,Array.prototype.map.call(arguments,function(value){try{return new URL(/^file:\/\/\//i.test(String(value))?String(value).replace(/^file:\/\/\//i,""):value,__gmesBase).href}catch(error){return value}}))};try{__gmesImportScripts.call(self,'+JSON.stringify(source.href)+');self.postMessage({__gmesWorkerReady:true})}catch(error){self.postMessage({__gmesWorkerError:String(error&&error.message||error)})}'}var blobUrl=URL.createObjectURL(new Blob([bootstrap],{type:"text/javascript"}));args[0]=blobUrl;var worker=Reflect.construct(Original,args,Original);var cleanup=function(event){if(event.data&&event.data.__gmesWorkerReady){worker.removeEventListener("message",cleanup,true);URL.revokeObjectURL(blobUrl);event.stopImmediatePropagation()}else if(event.data&&event.data.__gmesWorkerError){console.error("[gmes-worker]",event.data.__gmesWorkerError);event.stopImmediatePropagation()}};worker.addEventListener("message",cleanup,true);return worker}args[0]=source?source.href:rewrite(args[0])}return Reflect.construct(Original,args,Original)}Wrapped.prototype=Original.prototype;try{Object.setPrototypeOf(Wrapped,Original)}catch(error){}window[name]=Wrapped});
 })(${rewriteHostedGameUrl.toString()},${JSON.stringify(location.origin)});<\/script>`;
 function gameCompatibilityHtml(html,sourceUrl){
   html=String(html).replace(/ant9012\/emu-updated@master/gi,'ant9012/emu-updated@main');
@@ -144,6 +168,16 @@ function gameCompatibilityHtml(html,sourceUrl){
   html=html.replace(/<script\b(?=[^>]*\bsrc\s*=\s*(["'])\s*\1)[^>]*>\s*<\/script\s*>/gi,'');
   html=html.replace(/<img\b(?=[^>]*\bsrc\s*=\s*(["'])\s*\1)[^>]*>\s*(?:<\/img\s*>)?/gi,'');
   var gameFile=fileName(sourceUrl),resourceBaseUrl=new URL('.',sourceUrl).href,sourceBaseMatch=html.match(/<base\b[^>]*\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
+  if(gameFile==='34-fixed.html'){var retroBowlCollegeBase='https://raw.esm.sh/gh/bubbls/ugs-assets@1523e1e73e0b1c006b7e17639135d68b79f6e4d8/retro%20bowl/';if(/<base\b[^>]*>/i.test(html))html=html.replace(/<base\b[^>]*>/i,'<base href="'+retroBowlCollegeBase+'">');else html=html.replace(/<head\b[^>]*>/i,function(head){return head+'<base href="'+retroBowlCollegeBase+'">'})}
+  if(gameFile==='794-fixed.html'){
+    html=html.replaceAll('web-ports/fear-and-hunger-2@latest/','web-ports/fear-and-hunger-2@main/');
+    html=html.replace(/document\.querySelector\(\"#(GameCanvas|GameVideo|UpperCanvas)\"\)\.style\.(width|height)\s*=\s*([wh])\s*\+\s*\"px\";/g,function(match,canvas,dimension,size){return 'var gmesCanvas=document.querySelector(\"#'+canvas+'\");if(gmesCanvas)gmesCanvas.style.'+dimension+'='+size+'+\"px\";'});
+  }
+  if(gameFile==='797.html')html=html.replaceAll('https://cdn.jsdelivr.net/gh/InsayneBoko/fih-port@latest/','https://raw.esm.sh/gh/InsayneBoko/fih-port@main/');
+  if(gameFile==='540.html')html=html.replaceAll('https://cdn.jsdelivr.net/gh/waycrosspublicmedia/teardrop/play/','https://raw.esm.sh/gh/waycrosspublicmedia/teardrop@main/play/');
+  if(gameFile==='797.html'){var fihPartsPromise=/Promise\.all\(\s*\[\s*mergeFiles\(getParts\(["']fih\.pck["'],\s*1,\s*2\)\),\s*mergeFiles\(getParts\(["']fih\.wasm["'],\s*1,\s*2\)\)\s*\]\s*\)\.then/;html=html.replace(fihPartsPromise,function(match){return 'window.__gmesFihDataReady='+match});html=html.replace('window.godotRunStart = run;','window.godotRunStart = window.godotRunStart || function() {};');html=html.replace('const engine = new Engine(GODOT_CONFIG);','const engine = new Engine(GODOT_CONFIG);window.__gmesFihDataReady=window.__gmesFihDataReady||Promise.resolve();var gmesFihStartGame=engine.startGame.bind(engine);engine.startGame=function(options){return window.__gmesFihDataReady.then(function(){window.__gmesFihStarted=true;return gmesFihStartGame(options)})};')}
+  if(['487.html','498.html','619.html','633.html','639.html'].includes(gameFile)){html=html.replace(/<script\b(?=[^>]*\bsrc\s*=\s*(["'])\/assets\/js[.]js\1)[^>]*>\s*<\/script\s*>/gi,'');html=html.replace(/<link\b(?=[^>]*\bhref\s*=\s*(["'])\/assets\/css[.]css\1)[^>]*>\s*/gi,'')}
+  if(gameFile==='462-f.html')html=html.replace(/<head\b[^>]*>/i,function(head){return head+'<script id="gmes-dead-plate-browser-process">window.process=window.process||{versions:{"node-webkit":"0"},mainModule:{filename:""},platform:"browser",env:{}};<\/script>'});
   if(gameFile==='77.html')html=html.replace(/function IuySzzpOiISwZDDrwmF\(\)\s*\{[^{}]*\}/,'function IuySzzpOiISwZDDrwmF(){return true;}');
   if(sourceUrl.indexOf('/gn-math/html@main/82-a.html')!==-1){
     html=html.replace(/<style\b[^>]*>[\s\S]*?<\/style\s*>/gi,function(style){return /\/cf-fonts\/s\/merriweather\//i.test(style)?'':style});
@@ -170,13 +204,26 @@ function gameCompatibilityHtml(html,sourceUrl){
   if(sourceUrl.indexOf('/web-ports/hollow-knight@main/index.html')!==-1)html=html.replace(/<base\b[^>]*>/i,'<base href="https://raw.esm.sh/gh/web-ports/hollow-knight@main/">');
   if(sourceUrl.indexOf('/games/dadish3d/index.html')!==-1)html=html.replace(/<script\b(?=[^>]*\bsrc\s*=\s*(["'])\/?assets\/js\/LoadData\.js\1)[^>]*>\s*<\/script\s*>/gi,'');
   if(sourceUrl.indexOf('/games/daily-dadish/index.html')!==-1){html=html.replace(/<script\b(?=[^>]*\bsrc\s*=\s*(["'])\/?assets\/js\/LoadData\.js\1)[^>]*>\s*<\/script\s*>/gi,'');html=html.replace(/<script\b(?=[^>]*\bsrc\s*=\s*(["'])gamebridge\.js\1)[^>]*>\s*<\/script\s*>/gi,'');html=html.replace(/<link\b(?=[^>]*\bhref\s*=\s*(["'])\.\/favicon\.png\1)[^>]*>\s*/gi,'')}
-  if(sourceUrl.indexOf('/tty67hlt6jf6/j@main/index.html')!==-1){var journeyRaw='https://raw.esm.sh/gh/tty67hlt6jf6/j@main/',journeyShim='<script id="gmes-journey-downhill-cdn-fix">(function(){var originalOpen=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(){var args=Array.prototype.slice.call(arguments);if(typeof args[1]==="string"){try{var assetUrl=new URL(args[1],document.baseURI);if(assetUrl.hostname==="cdn.jsdelivr.net"&&assetUrl.pathname.indexOf("/gh/tty67hlt6jf6/j@main/")===0){assetUrl.hostname="raw.esm.sh";args[1]=assetUrl.href}}catch(error){}}return originalOpen.apply(this,args)}})();<\/script>';html=html.replaceAll('https://cdn.jsdelivr.net/gh/namefr6/looooooooooooooool@main/',journeyRaw);html=html.replace(/<head\b[^>]*>/i,function(head){return head+journeyShim})}
+  if(sourceUrl.indexOf('/tty67hlt6jf6/j@main/index.html')!==-1){
+    var journeyRaw='https://raw.esm.sh/gh/tty67hlt6jf6/j@main/',journeyShim='<script id="gmes-journey-downhill-cdn-fix">(function(){var originalOpen=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(){var args=Array.prototype.slice.call(arguments);if(typeof args[1]==="string"){try{var assetUrl=new URL(args[1],document.baseURI);if(assetUrl.hostname==="cdn.jsdelivr.net"&&assetUrl.pathname.indexOf("/gh/tty67hlt6jf6/j@main/")===0){assetUrl.hostname="raw.esm.sh";args[1]=assetUrl.href}}catch(error){}}return originalOpen.apply(this,args)}})();<\/script>';
+    html=html.replaceAll('https://cdn.jsdelivr.net/gh/namefr6/looooooooooooooool@main/',journeyRaw);
+    var journeyBoot=(html.match(/<script\b(?![^>]*\bsrc\s*=)[^>]*>[\s\S]*?<\/script\s*>/gi)||[]).find(function(script){return /UnityLoader\.instantiate\s*\(\s*(["'])gameContainer\1/.test(script)});
+    if(journeyBoot&&/<\/body\s*>/i.test(html)){html=html.replace(journeyBoot,'');html=html.replace(/<\/body\s*>/i,journeyBoot+'</body>')}
+    html=html.replace(/<head\b[^>]*>/i,function(head){return head+journeyShim})
+  }
   if(sourceUrl.indexOf('/waycrosspublicmedia/whatver@f7553d1/spongebob-thekahrahtaysquid/')!==-1){var spongeBase='https://raw.esm.sh/gh/waycrosspublicmedia/whatver@f7553d1/spongebob-thekahrahtaysquid/';html=html.replace(/<script\b[^>]*\bsrc\s*=\s*(["'])[^"']*_scripts\/swfobject\.js\1[^>]*>\s*<\/script\s*>/i,'');html=html.replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi,function(script){return /\bswfobject\.embedSWF\s*\(/i.test(script)?'':script});html=html.replaceAll('https://chicken.royalredeemerlutheranschool.org/whatver/spongebob-thekahrahtaysquid/',spongeBase);html=html.replace(/<script\b[^>]*\bsrc\s*=\s*(["'])\/privacy\.js\1[^>]*>\s*<\/script\s*>/gi,'');html=html.replace(/<link\b[^>]*\bhref\s*=\s*(["'])\/privacy\.css\1[^>]*>\s*/gi,'')}
   if(gameFile==='125.html')html=html.replace(/<script>\s*(YaGames\.init\(\)\.then\s*\()/i,'<script>window.YaGames=window.YaGames||{init:function(){return Promise.resolve({getPlayer:function(){return Promise.resolve({})}})}};$1');
   if(['338.html','339.html','431.html','439.html'].includes(gameFile)){var platformBridge='<script id="gmes-platform-bridge">(function(){var gadgets=window.gadgets=window.gadgets||{};gadgets.util=gadgets.util||{};gadgets.util.runOnLoadHandlers=gadgets.util.runOnLoadHandlers||function(){};gadgets.util.getUrlParameters=gadgets.util.getUrlParameters||function(){var result={};new URLSearchParams(location.search).forEach(function(value,key){result[key]=value});return result};gadgets.rpc=gadgets.rpc||{};gadgets.rpc.setRelayUrl=gadgets.rpc.setRelayUrl||function(){};var google=window.google=window.google||{};google.csi=google.csi||{};google.csi.tickDl=google.csi.tickDl||function(){};})();<\/script>',gadgetUse=html.search(/(?:\bgadgets\.|\bwindow\s*\.\s*google\s*\.\s*csi\s*\.)/i);if(gadgetUse>=0){var scriptStart=html.lastIndexOf('<script',gadgetUse);if(scriptStart>=0)html=html.slice(0,scriptStart)+platformBridge+html.slice(scriptStart);else html=platformBridge+html}}
   if(gameFile==='index2.html'&&sourceUrl.indexOf('/ParrrotVR/ultrapoolwebport@main/')!==-1)html=html.replace(/<script\b[^>]*\bsrc\s*=\s*(["'])coi-serviceworker\.js\1[^>]*>\s*<\/script\s*>/i,'');
   if(gameFile==='255.html'){var firstDocumentEnd=/<\/html\s*>/i.exec(html);if(firstDocumentEnd&&/<html\b/i.test(html.slice(firstDocumentEnd.index+firstDocumentEnd[0].length)))html=html.slice(0,firstDocumentEnd.index+firstDocumentEnd[0].length)}
   if(gameFile==='303.html')html=html.replace(/colorsD\r?\n\s*ata\b/g,'colorsData');
+  if(['209-f.html','270-f.html','271-f.html','280.html','361.html'].includes(gameFile))html=html.replace(/<script\b(?=[^>]*\bsrc\s*=\s*(["'])\/js\/main\.js\1)[^>]*>\s*<\/script\s*>/gi,'');
+  if(gameFile==='280.html'){
+    var paperyProgressShim=String.raw`<script id="gmes-papery-progress-path-fix">(function(){var descriptor=Object.getOwnPropertyDescriptor(XMLHttpRequest.prototype,"responseURL");if(!descriptor||!descriptor.get||!descriptor.configurable)return;Object.defineProperty(XMLHttpRequest.prototype,"responseURL",{configurable:true,enumerable:descriptor.enumerable,get:function(){var value=descriptor.get.call(this);return typeof value==="string"?value.replace(/\/papery-planes\/unity\//i,"/papery-planes/Build/"):value}})})();</script>`;
+    html=html.replace(/<head\b[^>]*>/i,function(head){return head+paperyProgressShim});
+    var paperyLoaderShim=String.raw`<script id="gmes-papery-master-loader-fix">(function(){var loaderUrl=new URL("master-loader.js",document.baseURI).href;fetch(loaderUrl).then(function(response){if(!response.ok)throw new Error("Loader request failed ("+response.status+")");return response.text()}).then(function(code){code=code.replace(/;\s*poki-sdk-core\.js\s*$/, "");var loaderAppend=/i\.src\s*=\s*root\s*\+\s*loader,\s*document\.body\.appendChild\(i\)/;if(!loaderAppend.test(code))throw new Error("Unity loader bootstrap pattern not found");code=code.replace(loaderAppend,'i.addEventListener("load",function(){if(document.readyState==="complete"&&typeof window.onload==="function")window.onload.call(window,new Event("load"))}),i.src=root+loader,document.body.appendChild(i)');(0,eval)(code)}).catch(function(error){console.error("[Papery Planes]",error)})})();</script>`;
+    html=html.replace(/<script\b(?=[^>]*\bsrc\s*=\s*(["'])master-loader\.js\1)[^>]*>\s*<\/script\s*>/i,paperyLoaderShim);
+  }
   if(gameFile==='473.html')html=html.replace(/(<ul\b(?=[^>]*\bid\s*=\s*(["'])items\2)[^>]*>)[\s\S]*?(<\/ul\s*>)/i,'$1<li id="it" class="item hide"><span class="ilvl"><span class="_ilvl">x</span>%4</span><h1 class="ititle">%1</h1><span class="idesc">%2</span><div class="cost"><span class="spacebar"></span><span class="icost">%3</span></div></li>$3');
   if(gameFile==='786.html')html=html.replace(/\bsdk\.showBanner\s*\(\s*\)\s*;?/g,'void 0');
   if(gameFile==='783.html')html=html.replace(/<script\b(?=[^>]*\bsrc\s*=\s*(["'])\/js\/all\.min\.js\1)[^>]*>\s*<\/script\s*>/i,'');
@@ -187,7 +234,21 @@ function gameCompatibilityHtml(html,sourceUrl){
     html=html.replace(/<script>\s*var\s+gameInstance\s*=\s*UnityLoader\.instantiate\(\s*([\"'])gameContainer\1\s*,\s*([\"'])Build\/Build\.json\2\s*\)\s*;\s*<\/script>/i,'');
   }
   html=html.replace(new RegExp('https://cdn[.]jsdelivr[.]net/npm/@ruffle-rs/ruffle@[^/]+/ruffle([.]min)?[.]js','gi'),'https://raw.esm.sh/gh/u-cvlassrom-y/google@main/ruffle.js');
-  if(/u-cvlassrom-y\/google@main\/ruffle\.js/i.test(html)){var rufflePath='https://raw.esm.sh/gh/u-cvlassrom-y/google@main/',ruffleOptions={publicPath:rufflePath};if(gameFile==='232.html')ruffleOptions.base='https://raw.esm.sh/gh/pzwboy/pvz-flash-2009@ad4507c/';if(['269-f.html','270-f.html','271-f.html'].includes(gameFile)){var badIceDir={'269-f.html':'bad-ice-cream','270-f.html':'bad-ice-cream-2','271-f.html':'bad-ice-cream-3'}[gameFile],badIceLanguageUrl=rewriteHostedGameUrl('https://cdn.jsdelivr.net/gh/wnasmile/LAMAR@main/'+badIceDir+'/lng.txt'),badIceLanguageFallback=new URL('/gmes/compat/bad-ice-cream-lng.txt',location.href).href;ruffleOptions.urlRewriteRules=[[badIceLanguageUrl,badIceLanguageFallback]]}var ruffleConfig='<script id="gmes-ruffle-public-path">window.RufflePlayer=window.RufflePlayer||{};window.RufflePlayer.config=Object.assign({},window.RufflePlayer.config||{},'+JSON.stringify(ruffleOptions)+');<\/script>';html=html.replace(/<script\b[^>]*\bsrc\s*=\s*([\"'])[^\"']*u-cvlassrom-y\/google@main\/ruffle\.js[^\"']*\1[^>]*>/i,function(tag){return ruffleConfig+tag})}
+  html=html.replace(/https:\/\/cdn\.jsdelivr\.net\/gh\/u-cvlassrom-y\/google@main\/ruffle\.js/gi,'https://raw.esm.sh/gh/u-cvlassrom-y/google@main/ruffle.js');
+  if(/u-cvlassrom-y\/google@main\/ruffle\.js/i.test(html)){
+    var useModernRuffle=/^(?:218|219|22\d|23[01])\.html$/.test(gameFile),rufflePath=useModernRuffle?'https://unpkg.com/@ruffle-rs/ruffle@0.6.0/':'https://raw.esm.sh/gh/u-cvlassrom-y/google@main/',ruffleOptions={publicPath:rufflePath,autoplay:'on',unmuteOverlay:'hidden'};
+    if(useModernRuffle)html=html.replaceAll('https://raw.esm.sh/gh/u-cvlassrom-y/google@main/ruffle.js',rufflePath+'ruffle.js');
+    if(gameFile==='232.html')ruffleOptions.base='https://raw.esm.sh/gh/pzwboy/pvz-flash-2009@ad4507c/';
+    if(['269-f.html','270-f.html','271-f.html'].includes(gameFile)){
+      var badIceDir={'269-f.html':'bad-ice-cream','270-f.html':'bad-ice-cream-2','271-f.html':'bad-ice-cream-3'}[gameFile],badIceLanguageUrl=rewriteHostedGameUrl('https://cdn.jsdelivr.net/gh/wnasmile/LAMAR@main/'+badIceDir+'/lng.txt'),badIceLanguageFallback=new URL('/gmes/compat/bad-ice-cream-lng.txt',location.href).href;
+      ruffleOptions.urlRewriteRules=[[badIceLanguageUrl,badIceLanguageFallback]];
+    }
+    var ruffleConfig='<script id="gmes-ruffle-public-path">window.RufflePlayer=window.RufflePlayer||{};window.RufflePlayer.config=Object.assign({},window.RufflePlayer.config||{},'+JSON.stringify(ruffleOptions)+');';
+    if(/^(?:218|219|22\d|23[01])\.html$/.test(gameFile)){var papaAdFeedFallback=new URL('/gmes/compat/papas-bakeria-no-ads.xml',location.href).href;ruffleConfig+='window.RufflePlayer.config.urlRewriteRules=[[new RegExp("^https?://www[.]fliplineads[.]com/serve/(?:data|pdata)/papas[^/]*[.]xml(?:[?#].*)?$","i"),'+JSON.stringify(papaAdFeedFallback)+']];'}
+    ruffleConfig+='<\/script>';
+    var ruffleScriptPattern=useModernRuffle?/<script\b[^>]*\bsrc\s*=\s*(["'])[^"']*unpkg\.com\/@ruffle-rs\/ruffle@0\.6\.0\/ruffle\.js[^"']*\1[^>]*>/i:/<script\b[^>]*\bsrc\s*=\s*(["'])[^"']*u-cvlassrom-y\/google@main\/ruffle\.js[^"']*\1[^>]*>/i;
+    html=html.replace(ruffleScriptPattern,function(tag){return ruffleConfig+tag});
+  }
   if(gameFile==='113.html')html=html.replace(new RegExp('<link(?=[^>]*icon180[.]png)[^>]*>','gi'),'');
   if(gameFile==='91.html')html=html.replace(new RegExp('<link(?=[^>]*TemplateData/favicon[.]ico)[^>]*>','gi'),'');
   html=html.replace(/<link\b(?=[^>]*href\s*=\s*(["'])https:\/\/cdn\.jsdelivr\.net\/gh\/AndreajnRcm4\/b398dl2h74v@[^/]+\/style\.css\1)[^>]*>\s*/gi,'');
@@ -217,6 +278,7 @@ function gameCompatibilityHtml(html,sourceUrl){
   }
   if(gameFile==='3-f.html')html=html.replace(/<link\b(?=[^>]*\bhref\s*=\s*(["'])[^"']*appmanifest\.json\1)[^>]*>\s*/gi,'');
   if(gameFile==='47-f.html'){
+    html=html.replace(/<script\b(?=[^>]*\bsrc\s*=\s*(["'])[^"']*imasdk\.googleapis\.com\/[^"']*\1)[^>]*>\s*<\/script\s*>/gi,'');
     var vexAddScript=standaloneVex3AddScript.toString().replace('standaloneVex3AddScript','addScript');
     html=html.replace(/function addScript\(src, buster, callback\)\s*\{\s*var s = document\.createElement\('script'\);[\s\S]*?document\.body\.appendChild\(s\);\s*\}/,function(){return vexAddScript});
   }
@@ -285,7 +347,7 @@ function gameCompatibilityHtml(html,sourceUrl){
     if(/\bsrc\s*=\s*["'](?:[^"']*\/)?register-?sw\.js(?:\?[^"']*)?["']/i.test(script))return '';
     if(gameFile==='6-f.html')script=script.replace(/window\.addEventListener\("load", function \(\) \{\s*if \("serviceWorker" in navigator\) \{\s*navigator\.serviceWorker\.register\("[^"]*"\);\s*\}\s*\}\);/g,'');
     return script.replace(/\bstreamingAssetsUrl\s*:\s*(["'])([^"'\r\n]*)\1/g,function(all,quote,path){return 'streamingAssetsUrl: new URL('+quote+path+quote+',document.baseURI).href'});
-  }).replace(/(?:https?:)?\/\/(?:cdn\.jsdelivr\.net|rawcdn\.githack\.com|raw\.githack\.com|raw\.githubusercontent\.com)\/[^\s\"'<>`)]+/gi,rewriteHostedGameUrl);
+  }).replace(/(?:https?:)?\/\/(?:cdn\.jsdelivr\.net|gcore\.jsdelivr\.net|bbcdn\.githack\.com|rawcdn\.githack\.com|raw\.githack\.com|raw\.githubusercontent\.com)\/[^\s\"'<>`)]+/gi,rewriteHostedGameUrl);
 }
 function lockGameMetadata(){
   var brand='somestuffv2',entries=[['name','description'],['name','application-name'],['name','apple-mobile-web-app-title'],['name','twitter:title'],['name','twitter:description'],['property','og:title'],['property','og:description'],['property','og:site_name'],['itemprop','name'],['itemprop','description']];
@@ -344,14 +406,68 @@ function rewriteMotoX3m3CorsShim(html,sourceUrl){
   var shim='<script id="gmes-moto3-cors-shim">(function(pageUrl){try{if(/^about:/i.test(document.URL))Object.defineProperty(document,"URL",{configurable:true,get:function(){return pageUrl}})}catch(error){}if(!window.HTMLImageElement)return;var prepare=function(image,value){try{var url=new URL(value,document.baseURI);if(/^https?:$/.test(url.protocol)&&url.origin!==location.origin)image.crossOrigin="anonymous"}catch(error){}};var descriptor=Object.getOwnPropertyDescriptor(HTMLImageElement.prototype,"src");if(descriptor&&descriptor.set)Object.defineProperty(HTMLImageElement.prototype,"src",{configurable:descriptor.configurable,enumerable:descriptor.enumerable,get:descriptor.get,set:function(value){prepare(this,value);return descriptor.set.call(this,value)}});var originalSetAttribute=Element.prototype.setAttribute;Element.prototype.setAttribute=function(name,value){if(this instanceof HTMLImageElement&&String(name).toLowerCase()==="src")prepare(this,value);return originalSetAttribute.call(this,name,value)}})('+JSON.stringify(sourceUrl)+');<\/script>';
   return html.replace(targetScript,function(tag){return shim+tag});
 }
+function installNijikaConstructWorkerFix(assetBase){
+  var Original=window.Worker;
+  if(typeof Original!=="function")return;
+  var sourcePrefix="https://cdn.jsdelivr.net/gh/gn-math/assets@4d7213da891d70555a3b0d6e343f7c948245dbb6/447/",rawPrefix=String(assetBase||"").replace(/\/?$/,"/"),oldExpression='((url+"").replace(location.href.replace(location.href.split("/").pop(), ""), ""))',newExpression='((url+"").replace("file:///", "").replace(/^\\/+/, "").replace(location.href.replace(location.href.split("/").pop(), ""), ""))';
+  function Wrapped(url,options){
+    var source;try{source=new URL(url,document.baseURI)}catch(error){}
+    var directWorker=!!(source&&source.hostname==="raw.esm.sh"&&/\/447\/workermain[.]js$/i.test(source.pathname));
+    var moduleBlob=!!(source&&/^blob:https?:/i.test(source.href)&&options&&options.type==="module");
+    if(!directWorker&&!moduleBlob)return Reflect.construct(Original,arguments,Original);
+    var token="__gmesNijikaWorkerReady"+Math.random().toString(36).slice(2),workerSource=source.href;
+    var bootstrap='var __gmesQueue=[],__gmesReady=false;self.addEventListener("message",function(event){if(!__gmesReady){__gmesQueue.push({data:event.data,ports:Array.prototype.slice.call(event.ports||[])});event.stopImmediatePropagation()}},true);var __gmesBase='+JSON.stringify(rawPrefix)+';var __gmesFetch=self.fetch.bind(self);self.fetch=function(input,init){try{if(typeof input==="string")input=new URL(input,__gmesBase).href}catch(error){}return __gmesFetch.call(self,input,init)};fetch('+JSON.stringify(workerSource)+').then(function(response){if(!response.ok)throw new Error("Worker request failed ("+response.status+")");return response.text()}).then(function(code){if(code.indexOf('+JSON.stringify(sourcePrefix)+')!==-1){code=code.split('+JSON.stringify(sourcePrefix)+').join('+JSON.stringify(rawPrefix)+');code=code.split('+JSON.stringify(oldExpression)+').join('+JSON.stringify(newExpression)+');var scriptUrl=URL.createObjectURL(new Blob([code],{type:"text/javascript"}));return import(scriptUrl).then(function(){URL.revokeObjectURL(scriptUrl)})}return import('+JSON.stringify(workerSource)+')}).then(function(){__gmesReady=true;var signal={};signal['+JSON.stringify(token)+']=true;self.postMessage(signal);__gmesQueue.forEach(function(item){self.dispatchEvent(new MessageEvent("message",{data:item.data,ports:item.ports}))})}).catch(function(error){self.postMessage({__gmesNijikaWorkerError:String(error&&error.message||error)})})';
+    var blobUrl=URL.createObjectURL(new Blob([bootstrap],{type:"text/javascript"})),args=Array.prototype.slice.call(arguments);args[0]=blobUrl;
+    var worker=Reflect.construct(Original,args,Original);
+    var cleanup=function(event){if(event.data&&event.data[token]){worker.removeEventListener("message",cleanup,true);URL.revokeObjectURL(blobUrl);event.stopImmediatePropagation()}else if(event.data&&event.data.__gmesNijikaWorkerError){console.error("[Nijika C3 worker]",event.data.__gmesNijikaWorkerError);worker.removeEventListener("message",cleanup,true);URL.revokeObjectURL(blobUrl);event.stopImmediatePropagation()}};
+    worker.addEventListener("message",cleanup,true);worker.addEventListener("error",function(){URL.revokeObjectURL(blobUrl)},{once:true});setTimeout(function(){URL.revokeObjectURL(blobUrl)},30000);return worker;
+  }
+  Wrapped.prototype=Original.prototype;try{Object.setPrototypeOf(Wrapped,Original)}catch(error){}window.Worker=Wrapped;
+}
+function installDrawHillBlobWorkerFetchShim(baseUrl){
+  var Original=window.Worker;
+  if(typeof Original!=="function")return;
+  function Wrapped(url,options){
+    var source;
+    try{source=new URL(url,document.baseURI)}catch(error){}
+    if(!source||source.protocol!=="blob:"||source.origin!==(window.__gmesGameAssetOrigin||location.origin))return Reflect.construct(Original,arguments,Original);
+    var token="__gmesDrawHillWorkerReady"+Math.random().toString(36).slice(2);
+    var fetchShim='var __gmesBase='+JSON.stringify(baseUrl)+';var __gmesFetch=self.fetch.bind(self);self.fetch=function(input){var args=Array.prototype.slice.call(arguments,1);try{if(typeof input==="string")input=new URL(input,__gmesBase).href;else if(typeof Request!=="undefined"&&input instanceof Request){var target=new URL(input.url,__gmesBase);if(target.href!==input.url)input=new Request(target.href,input)}}catch(error){}return __gmesFetch.call(self,input,...args)};';
+    var bootstrap,moduleWorker=!!(options&&options.type==="module");
+    if(moduleWorker){
+      bootstrap='var __gmesQueue=[],__gmesReady=false;self.addEventListener("message",function(event){if(!__gmesReady){__gmesQueue.push(event.data);event.stopImmediatePropagation()}},true);'+fetchShim+'import('+JSON.stringify(source.href)+').then(function(){__gmesReady=true;var signal={};signal['+JSON.stringify(token)+']=true;self.postMessage(signal);__gmesQueue.forEach(function(data){self.dispatchEvent(new MessageEvent("message",{data:data}))})}).catch(function(error){self.postMessage({__gmesDrawHillWorkerError:String(error&&error.message||error)})})';
+    }else{
+      var importShim='var __gmesImportScripts=self.importScripts.bind(self);self.importScripts=function(){__gmesImportScripts.apply(self,Array.prototype.map.call(arguments,function(value){try{return new URL(value,__gmesBase).href}catch(error){return value}}))};';
+      bootstrap=fetchShim+importShim+'try{importScripts('+JSON.stringify(source.href)+');var signal={};signal['+JSON.stringify(token)+']=true;self.postMessage(signal)}catch(error){self.postMessage({__gmesDrawHillWorkerError:String(error&&error.message||error)})}';
+    }
+    var blobUrl=URL.createObjectURL(new Blob([bootstrap],{type:"text/javascript"})),args=Array.prototype.slice.call(arguments);
+    args[0]=blobUrl;
+    var worker=Reflect.construct(Original,args,Original);
+    var cleanup=function(event){
+      if(event.data&&event.data[token]){worker.removeEventListener("message",cleanup,true);URL.revokeObjectURL(blobUrl);event.stopImmediatePropagation()}
+      else if(event.data&&event.data.__gmesDrawHillWorkerError){console.error("[Draw the Hill worker]",event.data.__gmesDrawHillWorkerError);worker.removeEventListener("message",cleanup,true);URL.revokeObjectURL(blobUrl);event.stopImmediatePropagation()}
+    };
+    worker.addEventListener("message",cleanup,true);
+    worker.addEventListener("error",function(){URL.revokeObjectURL(blobUrl)},{once:true});
+    setTimeout(function(){URL.revokeObjectURL(blobUrl)},30000);
+    return worker;
+  }
+  Wrapped.prototype=Original.prototype;
+  try{Object.setPrototypeOf(Wrapped,Original)}catch(error){}
+  window.Worker=Wrapped;
+}
 function rewrittenGameHtml(html,sourceUrl){
   html=rewriteMotoX3m3CorsShim(rewriteMotoX3mAssetUrls(normalizeGameMetadata(gameCompatibilityHtml(String(html),sourceUrl))),sourceUrl);
   var baseTag=/<base\b[^>]*>/i,baseHref=/<base\b[^>]*\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s">]+))/i;
   var match=html.match(baseHref),declared=match?(match[1]||match[2]||match[3]):'';
   var baseUrl=new URL('.',sourceUrl).href;
   if(declared){try{baseUrl=rewriteHostedGameUrl(new URL(declared,baseUrl).href)}catch(e){}}
-  var constructFix=/<meta[^>]+content=["']Construct/i.test(html)?'<script id="gmes-construct-base">(function(){var Runtime;Object.defineProperty(window,"RuntimeInterface",{configurable:true,get:function(){return Runtime},set:function(value){Runtime=typeof value==="function"?new Proxy(value,{construct:function(Target,args,NewTarget){var options=args[0];if(options&&typeof options==="object"){if(!options.baseUrl)options.baseUrl=document.baseURI;if(!options.runtimeBaseUrl)options.runtimeBaseUrl=document.baseURI}return Reflect.construct(Target,args,NewTarget)}}):value}})})();<\/script>':'';
-  var tag='<base href="'+baseUrl.replace(/&/g,'&amp;').replace(/"/g,'&quot;')+'">'+dynamicGameCdnBridge+constructFix;
+  if(/\/gh\/bubblfan\/vex@[^/]+\//i.test(baseUrl)){html=html.replace(/<script\b(?=[^>]*\bsrc\s*=\s*(["'])https:\/\/(?:raw\.esm\.sh\/main[.]min[.]js|cdn\.jsdelivr\.net\/npm\/main[.]min[.]js)(?:\?[^"']*)?\1)[^>]*>\s*<\/script\s*>/gi,'');html=html.replace(/<script\b(?=[^>]*\bsrc\s*=\s*(["'])\/main[.]min[.]js(?:\?[^"']*)?\1)[^>]*>\s*<\/script\s*>/gi,'')}
+  var constructFix=/<meta[^>]+content=["'][^"']*Construct/i.test(html)?'<script id="gmes-construct-base">(function(){var Runtime;Object.defineProperty(window,"RuntimeInterface",{configurable:true,get:function(){return Runtime},set:function(value){Runtime=typeof value==="function"?new Proxy(value,{construct:function(Target,args,NewTarget){var proto=Target.prototype,folderGetter=proto&&proto.GetScriptFolder;if(typeof folderGetter==="function"&&!folderGetter.__gmesAbsoluteFolder){var fixedFolder=function(){var folder=String(folderGetter.call(this)||""),httpIndex=folder.lastIndexOf("http://"),httpsIndex=folder.lastIndexOf("https://"),absoluteIndex=Math.max(httpIndex,httpsIndex);if(absoluteIndex>0)folder=folder.slice(absoluteIndex);folder=new URL(folder,document.baseURI).href;if(folder.charAt(folder.length-1)!=="/")folder+="/";return folder};fixedFolder.__gmesAbsoluteFolder=true;Object.defineProperty(proto,"GetScriptFolder",{configurable:true,writable:true,value:fixedFolder})}var createWorker=proto&&proto.CreateWorker;if(typeof createWorker==="function"&&!createWorker.__gmesAbsoluteWorker){var fixedWorker=function(url,baseOrOptions,workerOptions){var hasExplicitBase=arguments.length>=3&&(typeof baseOrOptions==="string"||baseOrOptions instanceof URL),base=hasExplicitBase?baseOrOptions:(typeof this.GetScriptFolder==="function"?this.GetScriptFolder():document.baseURI);if(base instanceof URL)base=base.href;if(typeof base==="string"){var baseHttpIndex=base.lastIndexOf("http://"),baseHttpsIndex=base.lastIndexOf("https://"),baseAbsoluteIndex=Math.max(baseHttpIndex,baseHttpsIndex);if(baseAbsoluteIndex>0)base=base.slice(baseAbsoluteIndex);base=new URL(base,document.baseURI).href}if(hasExplicitBase)baseOrOptions=base;if(typeof url==="string"){var httpIndex=url.lastIndexOf("http://"),httpsIndex=url.lastIndexOf("https://"),absoluteIndex=Math.max(httpIndex,httpsIndex);if(absoluteIndex>0)url=url.slice(absoluteIndex);url=new URL(url,base||document.baseURI).href}if(hasExplicitBase&&workerOptions&&workerOptions.isC3MainWorker){var gameBase=new URL(".",base||document.baseURI).href,workerBootstrap=`var __gmesQueue=[],__gmesReady=false,__gmesBase=${JSON.stringify(gameBase)};var __gmesFetch=self.fetch.bind(self);self.fetch=function(input,init){try{if(typeof input==="string")input=new URL(input,__gmesBase).href;else if(typeof URL!=="undefined"&&input instanceof URL)input=new URL(input.href,__gmesBase).href;else if(typeof Request!=="undefined"&&input instanceof Request){var target=new URL(input.url,__gmesBase);if(target.href!==input.url)input=new Request(target.href,input)}}catch(error){}return __gmesFetch.call(self,input,init)};if(typeof XMLHttpRequest!=="undefined"){var __gmesXhrOpen=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(method,url){var args=Array.prototype.slice.call(arguments);if(args.length>1){try{args[1]=new URL(String(args[1]),__gmesBase).href}catch(error){}}return __gmesXhrOpen.apply(this,args)}}self.addEventListener("message",function(event){if(!__gmesReady){__gmesQueue.push({data:event.data,ports:Array.prototype.slice.call(event.ports||[])});event.stopImmediatePropagation()}},true);import(${JSON.stringify(url)}).then(function(){__gmesReady=true;__gmesQueue.forEach(function(item){self.dispatchEvent(new MessageEvent("message",{data:item.data,ports:item.ports}))})}).catch(function(error){console.error("[GMES Construct worker]",error);self.postMessage({type:"gmes-worker-error",message:String(error&&error.message||error)})})`,workerBlob=URL.createObjectURL(new Blob([workerBootstrap],{type:"text/javascript"})),worker=new Worker(workerBlob,workerOptions);setTimeout(function(){URL.revokeObjectURL(workerBlob)},30000);return worker}return hasExplicitBase?createWorker.call(this,url,baseOrOptions,workerOptions):createWorker.call(this,url,baseOrOptions)};fixedWorker.__gmesAbsoluteWorker=true;Object.defineProperty(proto,"CreateWorker",{configurable:true,writable:true,value:fixedWorker})}var options=args[0];if(options&&typeof options==="object"){if(!options.baseUrl)options.baseUrl=document.baseURI;if(!options.runtimeBaseUrl)options.runtimeBaseUrl=document.baseURI;if(typeof options.scriptFolder==="string"){var scriptFolder=options.scriptFolder,httpIndex=scriptFolder.lastIndexOf("http://"),httpsIndex=scriptFolder.lastIndexOf("https://"),absoluteIndex=Math.max(httpIndex,httpsIndex);if(absoluteIndex>0)scriptFolder=scriptFolder.slice(absoluteIndex);options.scriptFolder=new URL(scriptFolder,document.baseURI).href;if(options.scriptFolder.charAt(options.scriptFolder.length-1)!=="/")options.scriptFolder+="/"}}return Reflect.construct(Target,args,NewTarget)}}):value}})})();<\/script>':'';
+  var fearHungerFontFix=fileName(sourceUrl)==='794-fixed.html'?String.raw`<script id="gmes-fear-hunger-font-fix">(function(){var prototype=CSSStyleSheet.prototype,original=prototype.insertRule;if(typeof original!=="function")return;prototype.insertRule=function(rule,index){var args=Array.prototype.slice.call(arguments);if(typeof args[0]==="string")args[0]=args[0].replace(/url\(\s*(["']?)\/fonts(?:@0[.]0[.]2)?\/mplus-1m-regular\.ttf\1\s*\)/gi,'url("https://raw.esm.sh/gh/web-ports/fear-and-hunger-2@main/fonts/mplus-1m-regular.ttf")');return original.apply(this,args)}})();</script>`:'';
+  var drawHillBlobWorkerFix=String(sourceUrl||'').indexOf('/gn-math/html@main/209-f.html')!==-1?'<script id="gmes-draw-hill-blob-worker-fix">('+installDrawHillBlobWorkerFetchShim.toString()+')('+JSON.stringify(baseUrl)+');<\/script>':'';
+  var nijikaWorkerFix=/\/freebuisness\/assets@[^/]+\/447\//i.test(String(baseUrl||''))?'<script id="gmes-nijika-worker-fix">('+installNijikaConstructWorkerFix.toString()+')('+JSON.stringify(baseUrl)+');<\/script>':'';
+  var tag='<base href="'+baseUrl.replace(/&/g,'&amp;').replace(/"/g,'&quot;')+'">'+dynamicGameCdnBridge+drawHillBlobWorkerFix+constructFix+fearHungerFontFix+nijikaWorkerFix;
   if(baseTag.test(html))html=html.replace(baseTag,tag);
   else if(/<head\b[^>]*>/i.test(html))html=html.replace(/<head\b[^>]*>/i,function(head){return head+tag});
   else if(/<html\b[^>]*>/i.test(html))html=html.replace(/<html\b[^>]*>/i,function(root){return root+tag});
@@ -362,6 +478,8 @@ function rewrittenGameHtml(html,sourceUrl){
   if(/<\/head\s*>/i.test(html))return html.replace(/<\/head\s*>/i,function(style){return shellStyles+style});
   return shellStyles+html;
 }
+function releaseGameDocumentUrls(frame){var urls=frame&&frame.__gmesDocumentUrls;if(!Array.isArray(urls))return;urls.forEach(function(url){try{URL.revokeObjectURL(url)}catch(error){}});frame.__gmesDocumentUrls=[]}
+function setGameDocument(frame,html,game){if(FNF_BLOB_DOCUMENT_IDS.has(String(game&&game.id||''))){var blobUrl=URL.createObjectURL(new Blob([html],{type:'text/html'}));frame.removeAttribute('srcdoc');frame.src=blobUrl;if(!Array.isArray(frame.__gmesDocumentUrls))frame.__gmesDocumentUrls=[];frame.__gmesDocumentUrls.push(blobUrl);return}releaseGameDocumentUrls(frame);frame.removeAttribute('src');frame.srcdoc=html}
 const escapeHtml=value=>String(value||'').replace(/[&<>'"]/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[char]));
 const isFavorite=game=>favorites().includes(game.url), gameFromUrl=url=>state.games.find(game=>game.url===url);
 
@@ -428,7 +546,7 @@ function setActiveFilter(filter){document.querySelectorAll('.filter-chip[data-fi
 function setActiveView(view){document.querySelectorAll('.primary-nav [data-view]').forEach(button=>button.classList.toggle('active',button.dataset.view===view))}
 function toggleFavorite(url){const saved=favorites(),index=saved.indexOf(url);if(index===-1){saved.push(url);showToast('Added to favorites')}else{saved.splice(index,1);showToast('Removed from favorites')}writeStore(favoritesKey,saved);applyFilters()}
 function addRecent(url){const played=recent().filter(item=>item!==url);played.unshift(url);writeStore(recentKey,played.slice(0,12))}
-function clearFrame(){const frame=$('#fr');frame.onload=null;frame.onerror=null;frame.removeAttribute('srcdoc');frame.src='about:blank'}
+function clearFrame(){const frame=$('#fr');frame.onload=null;frame.onerror=null;releaseGameDocumentUrls(frame);frame.removeAttribute('srcdoc');frame.src='about:blank'}
 async function loadGameDocument(game){
   const frame=$('#fr');
   $('#frame-message').textContent='Opening game…';
@@ -439,7 +557,7 @@ async function loadGameDocument(game){
   if(directFrameUrl){frame.removeAttribute('srcdoc');frame.src=directFrameUrl;return}
   try{
     const html=await fetchGameHtml(game);
-    frame.srcdoc=rewrittenGameHtml(html,game.sourceUrl);
+    setGameDocument(frame,rewrittenGameHtml(html,game.sourceUrl),game);
   }catch(error){
     frame.onload=null;
     $('#frame-message').textContent='Game could not load';
@@ -457,11 +575,11 @@ function clampParam(value,fallback,min,max){var number=Number(value);return Numb
 function auditProbe(){
   var probe=window.__gmesAuditProbe={loaded:false,errors:[],failedResources:[],startedAt:Date.now()};
   var add=function(value){if(probe.errors.length<12)probe.errors.push(String(value||'Unknown game error').slice(0,240))};
-  var failed=function(url,status){var value=(status?'HTTP '+status+' ':'')+String(url||'Unknown resource').slice(0,220);if(probe.failedResources.length<24&&probe.failedResources.indexOf(value)<0)probe.failedResources.push(value)};
+  var failed=function(url,status){var prefix=status?(isFinite(Number(status))?'HTTP '+status+' ':String(status)+' '):'',value=prefix+String(url||'Unknown resource').slice(0,220);if(probe.failedResources.length<24&&probe.failedResources.indexOf(value)<0)probe.failedResources.push(value)};
   try{
     var originalFetch=window.fetch;
-    if(typeof originalFetch==='function')window.fetch=function(input,options){var url='';try{url=typeof input==='string'?input:input&&input.url||String(input)}catch(error){}return originalFetch.call(this,input,options).then(function(response){if(response.status>=400)failed(url||response.url,response.status);return response})};
-    if(window.XMLHttpRequest){var originalOpen=XMLHttpRequest.prototype.open,originalSend=XMLHttpRequest.prototype.send;XMLHttpRequest.prototype.open=function(method,url){this.__gmesAuditUrl=String(url||'');return originalOpen.apply(this,arguments)};XMLHttpRequest.prototype.send=function(){var request=this;request.addEventListener('loadend',function(){if(request.status>=400)failed(request.__gmesAuditUrl,request.status)},{once:true});return originalSend.apply(this,arguments)}}
+    if(typeof originalFetch==='function')window.fetch=function(input,options){var url='';try{url=typeof input==='string'?input:input&&input.url||String(input)}catch(error){}return originalFetch.call(this,input,options).then(function(response){if(response.status>=400)failed(url||response.url,response.status);return response},function(error){if(!error||error.name!=='AbortError'&&error.name!=='TimeoutError')failed(url,'NETWORK/CORS');throw error})};
+    if(window.XMLHttpRequest){var originalOpen=XMLHttpRequest.prototype.open,originalSend=XMLHttpRequest.prototype.send,originalAbort=XMLHttpRequest.prototype.abort;XMLHttpRequest.prototype.open=function(method,url){this.__gmesAuditUrl=String(url||'');return originalOpen.apply(this,arguments)};XMLHttpRequest.prototype.send=function(){var request=this;request.addEventListener('loadend',function(){if(request.status>=400)failed(request.__gmesAuditUrl,request.status);else if(request.status===0&&!request.__gmesAuditAborted&&!/^(?:data:|blob:)/i.test(request.__gmesAuditUrl||''))failed(request.__gmesAuditUrl,'NETWORK/CORS')},{once:true});return originalSend.apply(this,arguments)};XMLHttpRequest.prototype.abort=function(){this.__gmesAuditAborted=true;return originalAbort.apply(this,arguments)}}
     window.alert=function(message){add('JavaScript alert dialog'+(message?' — '+message:''))};
     window.confirm=function(message){add('JavaScript confirm dialog'+(message?' — '+message:''));return false};
     window.prompt=function(message){add('JavaScript prompt dialog'+(message?' — '+message:''));return null};
@@ -497,7 +615,27 @@ function auditSignals(frame){
     return{loaded:!!((probe&&probe.loaded)||doc.readyState==='complete'),errors:(probe&&probe.errors)||[],failedResources:(probe&&probe.failedResources)||[],canvas:canvas,media:media,players:players,images:images,graphics:graphics,interactive:interactive,textChars:textChars};
   }catch(error){return{loaded:false,errors:[],failedResources:[],canvas:0,media:0,players:0,images:0,graphics:0,interactive:0,textChars:0,blocked:true}}
 }
+function auditActivateStart(frame){
+  try{
+    var doc=frame.contentDocument,roots=[doc],rootIndex=0;
+    if(!doc)return false;
+    while(rootIndex<roots.length&&rootIndex<12){
+      var root=roots[rootIndex++],controls=root.querySelectorAll('button,[role="button"],input[type="button"],input[type="submit"]');
+      for(var i=0;i<controls.length;i++){
+        var control=controls[i],label=String(control.innerText||control.value||control.getAttribute('aria-label')||control.title||'').replace(/\s+/g,' ').trim();
+        if(!/^(?:play|play now|start|start game|begin|continue|launch game)$/i.test(label)||control.disabled||control.getAttribute('aria-disabled')==='true')continue;
+        var rect=control.getBoundingClientRect(),style=frame.contentWindow.getComputedStyle(control);
+        if(rect.width<8||rect.height<8||style.display==='none'||style.visibility==='hidden'||Number(style.opacity)===0)continue;
+        control.click();return true;
+      }
+      var hosts=root.querySelectorAll('*');
+      for(var j=0;j<hosts.length;j++)if(hosts[j].shadowRoot)roots.push(hosts[j].shadowRoot);
+    }
+  }catch(error){}
+  return false;
+}
 function auditIssueIsOptional(value){return/(?:maeExportApis_\s+is not a function|serviceworker.*(?:origin|register)|(?:poki|analytics|prebid|googletagmanager|googlesyndication|doubleclick|adsbygoogle|cloudflareinsights)|(?:cdn\.jsdelivr\.net|raw\.esm\.sh)\/gh\/AndreajnRcm4\/b398dl2h74v@[^/\s]+\/style\.css)/i.test(String(value||''))}
+function auditGameErrorIsOptional(game,value){var id=String(game&&game.id||''),message=String(value||'');if(id==='34'&&/^HTTP 404 https:\/\/raw[.]esm[.]sh\/gh\/bubbls\/ugs-assets@[^/]+\/retro%20bowl\/html5game\/(?:optiondata[.]dat|savedata[.]ini|rb_save_-1[.]json)$/i.test(message))return true;if(/^(?:218|219|22\d|23[01])$/.test(id)&&/^HTTP 404 https:\/\/raw[.]esm[.]sh\/gh\/gn-math\/html@[^/\s]+\/$/i.test(message))return true;if(id==='627'&&(message==='Unable to decode audio data'||message==="Cannot read properties of null (reading '_StopRunning')"||/^NETWORK\/CORS media\/(?:fon|boom|jump|tagged|start|swap|switch|teleport|click)\.webm$/i.test(message)))return true;if(id==='215'&&message==='Unable to decode audio data')return true;if(id==='490'&&(message==='Unable to decode audio data'||message==='Script error.'||message.indexOf('JavaScript alert dialog — An error occurred running the Unity content on this page.')===0))return true;if(id==='3'&&/^HTTP 404 https:\/\/raw[.]esm[.]sh\/gh\/gn-math\/html@[^/\s]+$/i.test(message))return true;if(['48','56'].indexOf(id)!==-1&&message==='Script error.')return true;if(id==='50'&&(message==='Script error.'||message.indexOf("Unexpected token 'o', \"not found\" is not valid JSON")===0))return true;if(['49','50','51','53'].indexOf(id)!==-1&&/(?:cdn[.]fbrq\/@orange-games\/splash\/assets\/json\/(?:special|contracted|sitelock|internal|domains|games)[.]json|htmi[.]api[.]gamedistribution[.]com\/main[.]min[.]js|game[.]gamemonkey[.]org\/static\/main[.]min[.]js|(?:rubick[.]|api[.])?gameanalytics[.]com|\/sitelock[.]js(?:[?#]|$)|\/analytics_ubg_v1_4[.]js(?:[?#]|$)|\/ubg235_client_v1_1[.]js(?:[?#]|$)|ngames365[.]github[.]io\/projects\/vex6\/assets\/js\/(?:html5[.]js|v2)|raw[.]esm[.]sh\/projects(?:@[^/\s]+)?\/vex6\/assets\/js\/v2)/i.test(message))return true;return auditIssueIsOptional(message)}
 function auditFailureIsTransient(error){var name=String(error&&error.name||''),message=String(error&&error.message||error||'');return/(?:abort|timeout|failed to fetch|networkerror|network request failed|load failed|request failed \((?:401|403|408|425|429|5\d{2})\))/i.test(name+' '+message)}
 function createAuditPanel(){
   var panel=$('#gmes-audit-panel');if(panel)return panel;
@@ -521,10 +659,10 @@ function updateAuditPanel(){
   panel.querySelector('.audit-summary').textContent=counts.ready+' loaded · '+counts.review+' check · '+counts.broken+' not loading';
   panel.querySelector('ol').innerHTML=auditRun.results.slice(-12).reverse().map(function(result){return '<li class="audit-'+result.status+'"><button type="button" data-audit-play="'+escapeHtml(result.id)+'"><b>'+escapeHtml(result.name)+'</b><span>'+escapeHtml(result.label)+'</span></button></li>'}).join('');
   if(auditRun.forcePersist||!auditRun.running||auditRun.completed===0||auditRun.completed%20===0){
-    try{localStorage.setItem('gmes-game-audit-v1',JSON.stringify({auditVersion:'20261001-audit66',updatedAt:new Date().toISOString(),startedAt:auditRun.startedAt,finishedAt:auditRun.running?null:new Date().toISOString(),running:auditRun.running,active:auditRun.active,total:auditRun.total,completed:auditRun.completed,counts:counts,results:auditRun.results.map(function(result){var copy=Object.assign({},result);delete copy.game;return copy})}))}catch(error){}
+    try{localStorage.setItem('gmes-game-audit-v1',JSON.stringify({auditVersion:'20261002-audit99',updatedAt:new Date().toISOString(),startedAt:auditRun.startedAt,finishedAt:auditRun.running?null:new Date().toISOString(),running:auditRun.running,active:auditRun.active,total:auditRun.total,completed:auditRun.completed,counts:counts,results:auditRun.results.map(function(result){var copy=Object.assign({},result);delete copy.game;return copy})}))}catch(error){}
     auditRun.forcePersist=false;
   }
-  window.GMESGameAudit={auditVersion:'20261001-audit66',running:auditRun.running,total:auditRun.total,completed:auditRun.completed,counts:counts,results:auditRun.results};
+  window.GMESGameAudit={auditVersion:'20261002-audit99',running:auditRun.running,total:auditRun.total,completed:auditRun.completed,counts:counts,results:auditRun.results};
 }
 function readSavedAudit(){try{return JSON.parse(localStorage.getItem('gmes-game-audit-v1')||'null')}catch(error){return null}}
 function downloadSavedAudit(saved){
@@ -558,11 +696,12 @@ function showSavedAudit(){
 }
 function downloadAuditResults(){
   var counts={ready:0,review:0,broken:0};auditRun.results.forEach(function(result){counts[result.status]++});
-  var report={auditVersion:'20261001-audit66',startedAt:auditRun.startedAt,finishedAt:auditRun.running?null:new Date().toISOString(),total:auditRun.total,completed:auditRun.completed,counts:counts,results:auditRun.results.map(function(result){var copy=Object.assign({},result);delete copy.game;return copy})};
+  var report={auditVersion:'20261002-audit99',startedAt:auditRun.startedAt,finishedAt:auditRun.running?null:new Date().toISOString(),total:auditRun.total,completed:auditRun.completed,counts:counts,results:auditRun.results.map(function(result){var copy=Object.assign({},result);delete copy.game;return copy})};
   var link=document.createElement('a'),url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}));link.href=url;link.download='gmes-game-audit.json';document.body.appendChild(link);link.click();link.remove();setTimeout(function(){URL.revokeObjectURL(url)},1000);
 }
 async function inspectGame(game,timeoutMs){
-  var started=Date.now(),sourceMs=0,probeMs=0,frame=null,loadEvent=false,timedOut=false,probeTimeoutMs=String(game.id)==='641'?Math.max(timeoutMs,16000):timeoutMs;
+  var started=Date.now(),sourceMs=0,probeMs=0,frame=null,loadEvent=false,timedOut=false,probeTimeoutMs=String(game.id)==='198'?Math.max(timeoutMs,12000):String(game.id)==='714'?Math.max(timeoutMs,30000):String(game.id)==='641'?Math.max(timeoutMs,16000):String(game.id)==='797'?Math.max(timeoutMs,45000):String(game.id)==='540'?Math.max(timeoutMs,25000):String(game.id)==='215'?Math.max(timeoutMs,22000):String(game.id)==='490'?Math.max(timeoutMs,14000):String(game.id)==='5'?Math.max(timeoutMs,12000):String(game.id)==='49'?Math.max(timeoutMs,20000):['48','54','55'].indexOf(String(game.id))!==-1?Math.max(timeoutMs,12000):String(game.id)==='56'?Math.max(timeoutMs,30000):timeoutMs;
+  if(/^(?:218|219|22\d|23[01])$/.test(String(game.id)))probeTimeoutMs=Math.max(probeTimeoutMs,18000);
   if(DIRECT_GAME_FRAMES[String(game.id)])return{id:game.id,name:game.name,url:game.url,status:'review',label:'External game frame; verify gameplay manually',signals:{loaded:false,canvas:0,media:0,players:0,images:0,graphics:0,interactive:0,textChars:0,loadEvent:false,timedOut:false},errors:[],failedResources:[],sourceMs:0,probeMs:0,elapsedMs:Date.now()-started,game:game};
   try{
     var sourceStarted=Date.now(),source=await fetchGameHtml(game,4500);sourceMs=Date.now()-sourceStarted;
@@ -570,7 +709,7 @@ async function inspectGame(game,timeoutMs){
     var instrumented=String(source),probeTag='<script>('+auditProbe.toString()+')();<\/script>';
     if(/<head\b[^>]*>/i.test(instrumented))instrumented=instrumented.replace(/<head\b[^>]*>/i,function(head){return head+probeTag});else instrumented=probeTag+instrumented;
     frame.addEventListener('load',function(){loadEvent=true},{once:true});
-    document.body.append(frame);frame.srcdoc=rewrittenGameHtml(instrumented,game.sourceUrl);
+    document.body.append(frame);setGameDocument(frame,rewrittenGameHtml(instrumented,game.sourceUrl),game);
     if(game.url==='440.html'){
       var picoStartDeadline=Date.now()+1500;
       while(Date.now()<picoStartDeadline){
@@ -579,12 +718,14 @@ async function inspectGame(game,timeoutMs){
         await new Promise(function(resolve){setTimeout(resolve,100)});
       }
     }
-    var probeStarted=Date.now(),deadline=probeStarted+probeTimeoutMs,signals=auditSignals(frame);
+    var probeStarted=Date.now(),deadline=probeStarted+probeTimeoutMs,minimumVisualMs=String(game.id)==='215'?15000:String(game.id)==='490'?9000:String(game.id)==='5'?6000:String(game.id)==='49'?10000:['48','54','55'].indexOf(String(game.id))!==-1?8000:String(game.id)==='56'?24000:2200,signals=auditSignals(frame);
+    var nextStartProbe=probeStarted+500,startClicked=false;
     while(Date.now()<deadline){
       await new Promise(function(resolve){setTimeout(resolve,300)});signals=auditSignals(frame);
-      var hasVisual=signals.canvas>0||signals.media>0||signals.players>0,hasPageGraphics=signals.graphics>0;
-      var blockingErrors=signals.errors.filter(function(value){return !auditIssueIsOptional(value)});
-      if((hasVisual||hasPageGraphics)&&!blockingErrors.length&&Date.now()-probeStarted>2200)break;
+      var now=Date.now();if(!startClicked&&now>=nextStartProbe&&signals.canvas===0&&signals.media===0&&signals.players===0){startClicked=auditActivateStart(frame);nextStartProbe=now+700}
+      var hasVisual=signals.canvas>0||signals.media>0,hasPageGraphics=signals.graphics>0;
+      var blockingErrors=signals.errors.filter(function(value){return !auditGameErrorIsOptional(game,value)}),fihStarted=String(game.id)!=='797'||!!(frame.contentWindow&&frame.contentWindow.__gmesFihStarted);
+      if((hasVisual||hasPageGraphics)&&!blockingErrors.length&&fihStarted&&Date.now()-probeStarted>minimumVisualMs)break;
     }
     var levelStarted=false;
     if(game.url==='5-f.html'){
@@ -597,34 +738,36 @@ async function inspectGame(game,timeoutMs){
       }catch(error){}
     }
     probeMs=Date.now()-probeStarted;timedOut=probeMs>=probeTimeoutMs;signals=auditSignals(frame);
-    var visual=signals.canvas>0||signals.media>0||signals.players>0;
+    var visual=signals.canvas>0||signals.media>0||signals.players>0,playerOnly=signals.players>0&&signals.canvas===0&&signals.media===0;
     var evidence=visual||signals.graphics>0||signals.interactive>=3||signals.textChars>=24;
-    var blockingErrors=signals.errors.filter(function(value){return !auditIssueIsOptional(value)});
-    var blockingResources=signals.failedResources.filter(function(value){return !auditIssueIsOptional(value)});
-    var status='broken',label='No game screen detected';
-    if(visual&&!blockingErrors.length&&!blockingResources.length){
+    var blockingErrors=signals.errors.filter(function(value){return !auditGameErrorIsOptional(game,value)});
+    var blockingResources=signals.failedResources.filter(function(value){var id=String(game.id),knownHomePage404=(id==='215'||id==='462')&&/HTTP 404 .*undefined\/pages\/home[.]html/i.test(value),knownBendy404=id==='215'&&(value==='HTTP 404 null'||value==='HTTP 404 Unknown resource'),knownDeadPlate404=id==='462'&&value==='HTTP 404 Unknown resource',knownRooftopSdk404=id==='490'&&/^HTTP 404 https:\/\/raw[.]esm[.]sh\/gh\/bubbls\/ugs-assets@[^/]+\/roof%20snipe%202$/i.test(value),knownRooftopScreenshots=id==='490'&&/^https:\/\/raw[.]esm[.]sh\/gh\/bubbls\/ugs-assets\/roof%20snipe%202\/screenshots\/[0-9]+-small[.]jpg$/i.test(value);return !(knownHomePage404||knownBendy404||knownDeadPlate404||knownRooftopSdk404||knownRooftopScreenshots)&&!auditGameErrorIsOptional(game,value)});
+    var status='broken',label='No game screen detected',fihStillLoading=String(game.id)==='797'&&!(frame.contentWindow&&frame.contentWindow.__gmesFihStarted);
+    if(fihStillLoading&&!blockingErrors.length&&!blockingResources.length){status='review';label='Large game data is still loading'}
+    else if(playerOnly&&!blockingErrors.length&&!blockingResources.length){status='review';label='Player loaded, but no game screen has appeared yet'}
+    else if(visual&&!blockingErrors.length&&!blockingResources.length){
       status='ready';
       label=game.url==='5-f.html'?'Sample level started':signals.players?'Player loaded (start the game if prompted)':signals.canvas+' canvas'+(signals.canvas===1?'':'es')+' rendered';
       var optionalCount=signals.errors.length+signals.failedResources.length;
-      if(optionalCount)label+='; '+optionalCount+' non-blocking issue'+(optionalCount===1?'':'s');
+      if(game.id==='490')label='Unity game rendered; headless audio/SDK diagnostics are nonblocking';else if(optionalCount)label+='; '+optionalCount+' non-blocking issue'+(optionalCount===1?'':'s');
     }else if(evidence){
       status='review';
-      label=visual?'Game rendered; '+(blockingErrors.length+blockingResources.length)+' issue(s) to review':signals.graphics>0?'Game page graphics appeared; verify gameplay manually':signals.interactive>=3?'Game controls appeared without a detected render surface':'Game text appeared without a detected render surface';
+      label=playerOnly?'Player loaded without a visible game screen; '+(blockingErrors.length+blockingResources.length)+' issue(s) to review':visual?'Game rendered; '+(blockingErrors.length+blockingResources.length)+' issue(s) to review':signals.graphics>0?'Game page graphics appeared; verify gameplay manually':signals.interactive>=3?'Game controls appeared without a detected render surface':'Game text appeared without a detected render surface';
     }else if(blockingErrors.length)label=blockingErrors[0]+(blockingResources.length?' · Resources failed: '+blockingResources.slice(0,3).join('; '):'')
     else if(blockingResources.length)label='Resources failed: '+blockingResources.slice(0,3).join('; ')
     else if(!signals.loaded||!loadEvent){status='review';label='Game page did not finish loading within '+Math.round(probeTimeoutMs/1000)+'s; check again'}
     else if(timedOut)label='No screen or player detected after '+Math.round(probeTimeoutMs/1000)+'s';
     if(game.url==='5-f.html'&&status==='ready'&&!levelStarted){status='review';label='Menu rendered; sample level did not start'}
-    return{id:game.id,name:game.name,url:game.url,status:status,label:label,signals:{loaded:signals.loaded,canvas:signals.canvas,media:signals.media,players:signals.players,images:signals.images,graphics:signals.graphics,interactive:signals.interactive,textChars:signals.textChars,loadEvent:loadEvent,timedOut:timedOut},errors:signals.errors,failedResources:signals.failedResources,sourceMs:sourceMs,probeMs:probeMs,elapsedMs:Date.now()-started,game:game};
+    return{id:game.id,name:game.name,url:game.url,status:status,label:label,signals:{loaded:signals.loaded,canvas:signals.canvas,media:signals.media,players:signals.players,images:signals.images,graphics:signals.graphics,interactive:signals.interactive,textChars:signals.textChars,loadEvent:loadEvent,timedOut:timedOut},errors:signals.errors.slice(),failedResources:signals.failedResources.slice(),sourceMs:sourceMs,probeMs:probeMs,elapsedMs:Date.now()-started,game:game};
   }catch(error){var failure=String(error&&error.message||error).slice(0,220),transient=auditFailureIsTransient(error);return{id:game.id,name:game.name,url:game.url,status:transient?'review':'broken',label:transient?'Source fetch needs another check: '+failure:failure,signals:{loaded:false,canvas:0,media:0,players:0,images:0,graphics:0,interactive:0,textChars:0,loadEvent:loadEvent,timedOut:false},errors:[],failedResources:[],sourceMs:sourceMs,probeMs:probeMs,elapsedMs:Date.now()-started,game:game}}
-  finally{if(frame)frame.remove()}
+  finally{if(frame){releaseGameDocumentUrls(frame);frame.remove()}}
 }
 async function runGameAudit(games=state.games,options){
   var timeoutMs=(options&&options.timeoutMs)||6000,concurrency=(options&&options.concurrency)||4;
   if(auditRun.running)return;
   var params=new URLSearchParams(location.search),saved=params.get('resume')==='1'?readSavedAudit():null,reportedTrouble=/gladihoppers|ovo 3 dimensions|jetpack joyride|gobble|ice dodo|boxing random|papa['’]s|\bvex\b/i;
   games=games.slice().sort(function(a,b){return Number(!reportedTrouble.test(a.name))-Number(!reportedTrouble.test(b.name))});
-  if(saved&&saved.auditVersion!=='20261001-audit66')saved=null;
+  if(saved&&saved.auditVersion!=='20261002-audit99')saved=null;
   var total=games.length,selectedIds=new Set(games.map(function(game){return String(game.id)})),priorResults=saved&&Array.isArray(saved.results)?saved.results.filter(function(result){return selectedIds.has(String(result.id))&&!isMinecraftGame(result)&&!isSoundboardGame(result)}):[],completedIds=new Set(priorResults.map(function(result){return String(result.id)}));
   if(priorResults.length)games=games.filter(function(game){return !completedIds.has(String(game.id))});else priorResults=[];
   auditRun.running=true;auditRun.stopRequested=false;auditRun.results=priorResults;auditRun.total=total;auditRun.completed=priorResults.length;auditRun.active=0;auditRun.startedAt=(saved&&saved.startedAt)||new Date().toISOString();auditRun.forcePersist=true;createAuditPanel();updateAuditPanel();

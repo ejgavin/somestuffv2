@@ -4,6 +4,7 @@ const TMDB_IMAGE = "https://image.tmdb.org/t/p/";
 const NEXUS_EMBED = "https://sparkly-bunny-a6142a.netlify.app/embed";
 const WATCHLIST_KEY = "some-stuff-streaming-watchlist";
 const LEGACY_WATCHLIST_KEY = "nexus-streaming-watchlist";
+const WELCOME_KEY = "some-stuff-streaming-welcome-seen-v2";
 
 const resultsElement = document.getElementById("results");
 const searchBar = document.getElementById("searchbar");
@@ -15,6 +16,12 @@ const seasonList = document.getElementById("seasonList");
 const episodeList = document.getElementById("episodeList");
 const playerOverlay = document.getElementById("iframeContainer");
 const playerFrame = document.getElementById("fullscreenIframe");
+const welcomeOverlay = document.getElementById("welcomeOverlay");
+const spotlightElement = document.querySelector(".spotlight");
+const spotlightControls = document.getElementById("spotlightControls");
+const spotlightDots = document.getElementById("spotlightDots");
+const spotlightCounter = document.getElementById("spotlightCounter");
+const spotlightPause = document.getElementById("spotlightPause");
 
 let currentResults = [];
 let currentFilter = "all";
@@ -23,8 +30,20 @@ let currentTV = null;
 let activeSeasonButton = null;
 let searchTimer = null;
 let searchRequestId = 0;
+let activeSearchQuery = "";
+let currentSearchPage = 0;
+let totalSearchPages = 0;
+let loadingMoreResults = false;
+let moreResultsFailed = false;
 let showRequestId = 0;
 let episodeRequestId = 0;
+let featuredItems = [];
+let featuredIndex = 0;
+let featuredTimer = 0;
+let featuredPaused = false;
+let featuredHovered = false;
+let spotlightChangeTimer = 0;
+let welcomeReturnFocus = null;
 let watchlist = loadWatchlist();
 
 function isAdultContent(item) {
@@ -139,16 +158,19 @@ function getVisibleItems() {
 }
 
 function renderResults() {
-  if (!currentResults.length && currentFilter !== "saved") return;
+  if (!currentResults.length && currentFilter !== "saved" && !activeSearchQuery) return;
   resultsElement.setAttribute("aria-busy", "false");
   resultsElement.innerHTML = "";
   const visible = getVisibleItems();
   if (!visible.length) {
     if (currentFilter === "saved") {
-      setEmpty("Your watchlist is empty", "Save a movie or series and it will be waiting here when you are ready.");
-    } else {
+      setEmpty("Your watchlist is empty", "Save a movie or TV show and it will be waiting here when you are ready.");
+    } else if (activeSearchQuery) {
       setEmpty("No titles found", "Try another search or switch to a different category.");
+    } else {
+      setEmpty("No titles in this category", "Choose another filter or search the catalog.");
     }
+    renderMoreSearchButton();
     return;
   }
 
@@ -221,6 +243,25 @@ function renderResults() {
     });
     resultsElement.appendChild(card);
   });
+  renderMoreSearchButton();
+}
+
+function renderMoreSearchButton() {
+  if (currentFilter === "saved" || !activeSearchQuery || currentSearchPage >= totalSearchPages) return;
+  const row = document.createElement("div");
+  row.className = "load-more-wrap";
+  const button = document.createElement("button");
+  button.className = "load-more-button";
+  button.type = "button";
+  button.disabled = loadingMoreResults;
+  if (loadingMoreResults) {
+    button.innerHTML = '<span class="spinner" aria-hidden="true"></span><span>Loading more titles…</span>';
+  } else {
+    button.textContent = moreResultsFailed ? "Try loading more" : "Load more titles";
+  }
+  button.addEventListener("click", loadMoreSearchResults);
+  row.appendChild(button);
+  resultsElement.appendChild(row);
 }
 
 function toggleSaved(item) {
@@ -234,20 +275,29 @@ function toggleSaved(item) {
 function updateSpotlight(item) {
   spotlightItem = item || null;
   const title = document.getElementById("spotlightTitle");
+  const eyebrow = document.getElementById("spotlightEyebrow");
   const meta = document.getElementById("spotlightMeta");
   const summary = document.getElementById("spotlightSummary");
   const backdrop = document.getElementById("spotlightBackdrop");
 
   if (!item) {
-    title.textContent = "Popular movies and series";
-    meta.textContent = "Movies and series, all in one place";
-    summary.textContent = "Browse popular movies and series, or search by title.";
+    eyebrow.textContent = "Discover";
+    title.textContent = "Popular movies and TV shows";
+    meta.textContent = "Movies and TV shows, all in one place";
+    summary.textContent = "Browse the highlights, or search the full catalog for something specific.";
     backdrop.style.backgroundImage = "";
     spotlightPlay.hidden = true;
     spotlightSave.hidden = true;
+    spotlightControls.hidden = true;
+    spotlightDots.hidden = true;
+    spotlightElement.classList.remove("is-changing");
     return;
   }
 
+  spotlightElement.classList.add("is-changing");
+  clearTimeout(spotlightChangeTimer);
+  spotlightChangeTimer = setTimeout(() => spotlightElement.classList.remove("is-changing"), 240);
+  eyebrow.textContent = item.media_type === "tv" ? "Featured series" : "Featured movie";
   title.textContent = displayTitle(item);
   summary.textContent = item.overview || "A popular " + (item.media_type === "tv" ? "series" : "movie") + " picked for your next watch.";
   const values = [];
@@ -275,12 +325,104 @@ function updateSpotlight(item) {
   updateSpotlightSave();
 }
 
+function setSearchActive(active) {
+  document.querySelector("main").classList.toggle("search-active", Boolean(active));
+}
+
 function updateSpotlightSave() {
   if (!spotlightItem) return;
   const saved = isSaved(spotlightItem);
   spotlightSave.setAttribute("aria-pressed", String(saved));
   spotlightSave.querySelector("span").textContent = saved ? "Saved to watchlist" : "Add to watchlist";
   spotlightSave.classList.toggle("saved", saved);
+}
+
+
+function renderSpotlightDots() {
+  spotlightDots.innerHTML = "";
+  featuredItems.forEach((item, index) => {
+    const dot = document.createElement("button");
+    dot.type = "button";
+    dot.className = "spotlight-dot";
+    dot.setAttribute("aria-label", "Show featured " + (item.media_type === "tv" ? "series " : "movie ") + (index + 1) + ": " + displayTitle(item));
+    dot.addEventListener("click", () => selectFeatured(index, true));
+    spotlightDots.appendChild(dot);
+  });
+  updateSpotlightPosition();
+}
+
+function updateSpotlightPosition() {
+  const hasRotation = featuredItems.length > 1;
+  spotlightControls.hidden = !hasRotation;
+  spotlightDots.hidden = !hasRotation;
+  if (!hasRotation) return;
+  spotlightCounter.textContent = String(featuredIndex + 1).padStart(2, "0") + " / " + String(featuredItems.length).padStart(2, "0");
+  Array.from(spotlightDots.children).forEach((dot, index) => {
+    const active = index === featuredIndex;
+    dot.classList.toggle("active", active);
+    dot.setAttribute("aria-pressed", String(active));
+  });
+}
+
+function selectFeatured(index, restartRotation) {
+  if (!featuredItems.length) return;
+  featuredIndex = (index + featuredItems.length) % featuredItems.length;
+  updateSpotlight(featuredItems[featuredIndex]);
+  updateSpotlightPosition();
+  if (restartRotation) startSpotlightRotation();
+}
+
+function stopSpotlightRotation() {
+  clearInterval(featuredTimer);
+  featuredTimer = 0;
+}
+
+function canRotateSpotlight() {
+  return featuredItems.length > 1 && !featuredPaused && !featuredHovered && !document.hidden && currentFilter !== "saved" && !searchBar.value.trim() && !(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+}
+
+function startSpotlightRotation() {
+  stopSpotlightRotation();
+  if (!canRotateSpotlight()) return;
+  featuredTimer = window.setInterval(() => selectFeatured(featuredIndex + 1, false), 8500);
+}
+
+function setFeaturedItems(items) {
+  featuredItems = (items || []).slice(0, 8);
+  featuredIndex = 0;
+  renderSpotlightDots();
+  if (featuredItems.length) selectFeatured(0, false);
+  else updateSpotlight(null);
+  startSpotlightRotation();
+}
+
+function showWelcomeIfNeeded() {
+  try {
+    if (localStorage.getItem(WELCOME_KEY) === "1") return;
+  } catch {}
+  window.setTimeout(() => {
+    try {
+      if (localStorage.getItem(WELCOME_KEY) === "1") return;
+    } catch {}
+    welcomeReturnFocus = document.activeElement;
+    welcomeOverlay.classList.add("open");
+    welcomeOverlay.setAttribute("aria-hidden", "false");
+    document.body.style.overflow = "hidden";
+    document.getElementById("welcomeSearch").focus();
+  }, 700);
+}
+
+function closeWelcome(focusSearch) {
+  try { localStorage.setItem(WELCOME_KEY, "1"); } catch {}
+  welcomeOverlay.classList.remove("open");
+  welcomeOverlay.setAttribute("aria-hidden", "true");
+  if (!tvModal.classList.contains("open") && !playerOverlay.classList.contains("open")) document.body.style.overflow = "";
+  if (focusSearch) {
+    searchBar.scrollIntoView({ behavior: "smooth", block: "center" });
+    window.setTimeout(() => searchBar.focus(), 80);
+  } else if (welcomeReturnFocus && typeof welcomeReturnFocus.focus === "function") {
+    welcomeReturnFocus.focus();
+  }
 }
 
 function updateFilter(filter) {
@@ -292,11 +434,19 @@ function updateFilter(filter) {
   });
   document.getElementById("homeNav").classList.toggle("active", filter !== "saved");
   document.getElementById("watchlistNav").classList.toggle("active", filter === "saved");
+  if (filter === "saved") stopSpotlightRotation();
+  else startSpotlightRotation();
   renderResults();
 }
 
 async function loadHomeContent() {
-  setLoading("Loading popular movies and series…");
+  activeSearchQuery = "";
+  currentResults = [];
+  currentSearchPage = 0;
+  totalSearchPages = 0;
+  loadingMoreResults = false;
+  moreResultsFailed = false;
+  setLoading("Loading popular movies and TV shows…");
   const requestId = ++searchRequestId;
   try {
     const [moviesData, showsData] = await Promise.all([
@@ -312,10 +462,10 @@ async function loadHomeContent() {
       if (shows[i] && combined.length < 30) combined.push(shows[i]);
     }
     currentResults = combined;
-    const featured = movies[0] || combined[0] || null;
-    updateSpotlight(featured);
+    const featured = combined.filter(item => item.backdrop_path);
+    setFeaturedItems((featured.length ? featured : combined).slice(0, 8));
     document.getElementById("resultsHeading").textContent = "Popular right now";
-    document.getElementById("resultsSubheading").textContent = "A mix of movies and series to get you started.";
+    document.getElementById("resultsSubheading").textContent = "These are just a few picks. Search above for almost any title.";
     renderResults();
   } catch (error) {
     console.error(error);
@@ -328,10 +478,18 @@ async function loadHomeContent() {
 }
 
 async function searchMedia(query) {
+  stopSpotlightRotation();
+  setSearchActive(true);
   const cleanQuery = query.trim();
   if (cleanQuery.length < 2) return;
+  activeSearchQuery = cleanQuery;
+  currentResults = [];
+  currentSearchPage = 0;
+  totalSearchPages = 0;
+  loadingMoreResults = false;
+  moreResultsFailed = false;
   const requestId = ++searchRequestId;
-  setLoading("Searching movies and series…");
+  setLoading("Searching movies and TV shows…");
   document.getElementById("resultsHeading").textContent = "Search results";
   document.getElementById("resultsSubheading").textContent = "Results for “" + cleanQuery + "”.";
   updateSpotlight(null);
@@ -339,10 +497,49 @@ async function searchMedia(query) {
     const data = await tmdb("/search/multi", { query: cleanQuery, include_adult: "false", page: "1" });
     if (requestId !== searchRequestId) return;
     currentResults = (data.results || []).map(normalizeMedia).filter(Boolean);
+    currentSearchPage = Number(data.page) || 1;
+    totalSearchPages = Math.min(500, Math.max(currentSearchPage, Number(data.total_pages) || currentSearchPage));
     renderResults();
   } catch (error) {
     console.error(error);
-    if (requestId === searchRequestId) setEmpty("Search is unavailable", "Please try your search again in a moment.");
+    if (requestId === searchRequestId) {
+      currentResults = [];
+      currentSearchPage = 0;
+      totalSearchPages = 0;
+      setEmpty("Search is unavailable", "Please try your search again in a moment.");
+    }
+  }
+}
+
+async function loadMoreSearchResults() {
+  if (!activeSearchQuery || loadingMoreResults || currentSearchPage >= totalSearchPages) return;
+  const requestId = searchRequestId;
+  const query = activeSearchQuery;
+  const nextPage = currentSearchPage + 1;
+  loadingMoreResults = true;
+  moreResultsFailed = false;
+  resultsElement.setAttribute("aria-busy", "true");
+  const moreButton = resultsElement.querySelector(".load-more-button");
+  if (moreButton) {
+    moreButton.disabled = true;
+    moreButton.innerHTML = '<span class="spinner" aria-hidden="true"></span><span>Loading more titles…</span>';
+  }
+  try {
+    const data = await tmdb("/search/multi", { query, include_adult: "false", page: String(nextPage) });
+    if (requestId !== searchRequestId || query !== activeSearchQuery) return;
+    const knownItems = new Set(currentResults.map(itemKey));
+    const incoming = (data.results || []).map(normalizeMedia).filter(item => item && !knownItems.has(itemKey(item)));
+    currentResults = currentResults.concat(incoming);
+    currentSearchPage = Number(data.page) || nextPage;
+    totalSearchPages = Math.min(500, Math.max(currentSearchPage, Number(data.total_pages) || currentSearchPage));
+  } catch (error) {
+    console.error(error);
+    if (requestId === searchRequestId && query === activeSearchQuery) moreResultsFailed = true;
+  } finally {
+    if (requestId === searchRequestId && query === activeSearchQuery) {
+      loadingMoreResults = false;
+      renderResults();
+    }
   }
 }
 
@@ -512,6 +709,7 @@ searchForm.addEventListener("submit", event => {
   clearTimeout(searchTimer);
   const query = searchBar.value.trim();
   if (query.length >= 2) {
+    setSearchActive(true);
     currentFilter = "all";
     updateFilter("all");
     searchMedia(query);
@@ -520,18 +718,36 @@ searchForm.addEventListener("submit", event => {
 
 searchBar.addEventListener("input", () => {
   clearTimeout(searchTimer);
+  ++searchRequestId;
+  loadingMoreResults = false;
+  moreResultsFailed = false;
+  activeSearchQuery = "";
+  currentResults = [];
+  currentSearchPage = 0;
+  totalSearchPages = 0;
   const query = searchBar.value.trim();
+  setSearchActive(Boolean(query));
+  if (query) stopSpotlightRotation();
   if (!query) {
-    ++searchRequestId;
     document.getElementById("resultsHeading").textContent = currentFilter === "saved" ? "Your watchlist" : "Popular right now";
-    document.getElementById("resultsSubheading").textContent = currentFilter === "saved" ? "The titles you saved for later." : "A mix of movies and series to get you started.";
+    document.getElementById("resultsSubheading").textContent = currentFilter === "saved" ? "The titles you saved for later." : "These are just a few picks. Search above for almost any title.";
     if (currentFilter !== "saved") loadHomeContent();
     else renderResults();
     return;
   }
   if (currentFilter === "saved") updateFilter("all");
   if (query.length >= 2) {
+    document.getElementById("resultsHeading").textContent = "Search results";
+    document.getElementById("resultsSubheading").textContent = "Searching the catalog for “" + query + "”…";
+    setLoading("Searching movies and TV shows…");
+    updateSpotlight(null);
     searchTimer = setTimeout(() => searchMedia(query), 350);
+  } else {
+    currentResults = [];
+    updateSpotlight(null);
+    document.getElementById("resultsHeading").textContent = "Search the catalog";
+    document.getElementById("resultsSubheading").textContent = "Enter at least two characters to search movies and TV shows.";
+    setEmpty("Keep typing", "Enter at least two characters to search the catalog.");
   }
 });
 
@@ -544,17 +760,18 @@ document.querySelectorAll(".filter-button").forEach(button => {
       ? "The titles you saved for later."
       : searchBar.value.trim()
         ? "Results for “" + searchBar.value.trim() + "”."
-        : "A mix of movies and series to get you started.";
+        : "These are just a few picks. Search above for almost any title.";
   });
 });
 
 document.getElementById("homeNav").addEventListener("click", () => {
   if (currentFilter === "saved") {
     searchBar.value = "";
+    setSearchActive(false);
     currentFilter = "all";
     updateFilter("all");
     document.getElementById("resultsHeading").textContent = "Popular right now";
-    document.getElementById("resultsSubheading").textContent = "A mix of movies and series to get you started.";
+    document.getElementById("resultsSubheading").textContent = "These are just a few picks. Search above for almost any title.";
     loadHomeContent();
   } else {
     document.getElementById("searchbar").focus();
@@ -564,6 +781,12 @@ document.getElementById("homeNav").addEventListener("click", () => {
 document.getElementById("watchlistNav").addEventListener("click", () => {
   clearTimeout(searchTimer);
   searchBar.value = "";
+  setSearchActive(false);
+  activeSearchQuery = "";
+  currentSearchPage = 0;
+  totalSearchPages = 0;
+  loadingMoreResults = false;
+  moreResultsFailed = false;
   ++searchRequestId;
   updateFilter("saved");
   document.getElementById("resultsHeading").textContent = "Your watchlist";
@@ -577,6 +800,32 @@ spotlightPlay.addEventListener("click", () => {
 spotlightSave.addEventListener("click", () => {
   if (spotlightItem) toggleSaved(spotlightItem);
 });
+document.getElementById("spotlightPrev").addEventListener("click", () => selectFeatured(featuredIndex - 1, true));
+document.getElementById("spotlightNext").addEventListener("click", () => selectFeatured(featuredIndex + 1, true));
+spotlightPause.addEventListener("click", () => {
+  featuredPaused = !featuredPaused;
+  spotlightPause.setAttribute("aria-pressed", String(featuredPaused));
+  spotlightPause.setAttribute("aria-label", featuredPaused ? "Resume featured rotation" : "Pause featured rotation");
+  spotlightPause.textContent = featuredPaused ? "▶" : "Ⅱ";
+  startSpotlightRotation();
+});
+spotlightElement.addEventListener("pointerenter", () => { featuredHovered = true; stopSpotlightRotation(); });
+spotlightElement.addEventListener("pointerleave", () => { featuredHovered = false; startSpotlightRotation(); });
+spotlightElement.addEventListener("focusin", () => { featuredHovered = true; stopSpotlightRotation(); });
+spotlightElement.addEventListener("focusout", event => {
+  if (!spotlightElement.contains(event.relatedTarget)) { featuredHovered = false; startSpotlightRotation(); }
+});
+document.addEventListener("visibilitychange", startSpotlightRotation);
+document.getElementById("searchPromoButton").addEventListener("click", () => {
+  searchBar.scrollIntoView({ behavior: "smooth", block: "center" });
+  window.setTimeout(() => searchBar.focus(), 120);
+});
+document.getElementById("closeWelcome").addEventListener("click", () => closeWelcome(false));
+document.getElementById("welcomeDismiss").addEventListener("click", () => closeWelcome(false));
+document.getElementById("welcomeSearch").addEventListener("click", () => closeWelcome(true));
+welcomeOverlay.addEventListener("click", event => {
+  if (event.target === welcomeOverlay) closeWelcome(false);
+});
 document.getElementById("closeTVModal").addEventListener("click", closeTVModal);
 document.getElementById("closePlayer").addEventListener("click", closePlayer);
 
@@ -588,10 +837,12 @@ playerOverlay.addEventListener("click", event => {
 });
 document.addEventListener("keydown", event => {
   if (event.key === "Escape") {
-    if (playerOverlay.classList.contains("open")) closePlayer();
+    if (welcomeOverlay.classList.contains("open")) closeWelcome(false);
+    else if (playerOverlay.classList.contains("open")) closePlayer();
     else if (tvModal.classList.contains("open")) closeTVModal();
   }
 });
 
 updateWatchlistCount();
 loadHomeContent();
+showWelcomeIfNeeded();
