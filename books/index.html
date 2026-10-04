@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#ffffff"><meta name="referrer" content="no-referrer">
+  <title>Books</title>
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="config.js"></script><script defer src="vendor/jszip.min.js"></script><script defer src="vendor/epub.min.js"></script><script defer src="vendor/pdf.min.js"></script><script defer src="vendor/purify.min.js"></script><script defer src="app.js"></script>
+</head>
+<body>
+  <header class="topbar"><a class="brand" href="./">Books</a><nav aria-label="Main navigation"><button class="nav active" id="discoverNav">Search</button><button class="nav" id="recentNav">Recent</button><button class="nav" id="shelfNav">Saved <span id="shelfCount">0</span></button></nav></header>
+  <main>
+    <section class="library" aria-labelledby="sectionTitle">
+      <div class="section-head"><h1 id="sectionTitle">Search books</h1></div>
+      <form id="search" class="search-form" role="search"><input id="query" name="query" type="search" placeholder="Title or author" aria-label="Search books" maxlength="160" required><button type="submit" id="searchButton">Search</button></form>
+      <div class="browse-row"><div class="chips" aria-label="Search ideas"><button data-query="Alice in Wonderland">Classics</button><button data-query="science">Science</button><button data-query="history">History</button><button data-query="adventure">Adventure</button><button data-query="poetry">Poetry</button></div><label class="format-label">Format <select id="format"><option value="all">All formats</option><option value="readable">Readable</option><option value="epub">EPUB</option><option value="pdf">PDF</option><option value="txt">Text</option></select></label></div>
+      <section id="recentSection" class="recent-section" aria-labelledby="recentTitle" hidden><div class="recent-head"><h2 id="recentTitle">Continue reading</h2><button id="allRecent" class="text-button">View all</button></div><div id="recentBooks" class="book-grid recent-grid"></div></section>
+      <div class="results-head"><span id="resultsLabel">Search by title or author.</span><span id="resultsHint"></span><button id="clearRecent" class="text-button" hidden>Clear history</button></div>
+      <div id="status" class="status" role="status" aria-live="polite" hidden></div>
+      <div id="results" class="book-grid"></div>
+      <div id="welcome" class="welcome"><h3>Find a book</h3><p>Search above to start reading.</p></div>
+      <button id="loadMore" class="load-more" hidden>Load more</button>
+    </section>
+  </main>
+  <footer>Bookracy · Saved books and recent reads stay on this device.</footer>
+  <dialog id="details" class="details-dialog"><button id="closeDetails" class="close-button" aria-label="Close book details">×</button><div id="detailContent"></div></dialog>
+  <dialog id="reader" class="reader-dialog" aria-label="Book reader"><div class="reader-header"><button id="closeReader" class="reader-back">← Library</button><div class="reader-heading"><strong id="readerTitle"></strong><span id="readerAuthor"></span></div><button id="fullscreen" class="icon-button" aria-label="Toggle fullscreen">⛶</button></div>
+    <div class="reader-toolbar"><label id="chapterControl">Chapter <select id="chapterSelect" aria-label="Select chapter" disabled><option>Loading chapters…</option></select></label><label id="fontControl">Text <select id="fontSize" aria-label="Text size"><option value="90">Small</option><option value="110" selected>Medium</option><option value="130">Large</option><option value="150">Extra large</option></select></label><label>Theme <select id="theme" aria-label="Reading theme"><option value="paper">Paper</option><option value="light">Light</option><option value="dark">Night</option></select></label><label id="zoomControl" hidden>Zoom <select id="zoom" aria-label="PDF zoom"><option value="fit">Fit width</option><option value="1">100%</option><option value="1.5">150%</option><option value="2">200%</option></select></label><a id="readerDownload" class="reader-download" href="#">Download ↓</a></div>
+    <div class="reader-body"><div id="readingSurface" class="reading-surface"><div id="readerStatus" class="reader-status" role="status"></div><div id="epubView"></div><div id="pdfView" hidden><canvas id="pdfCanvas"></canvas></div><pre id="textView" hidden></pre></div></div>
+    <div class="reader-bottom"><button id="prevPage" aria-label="Previous page">← <span>Previous</span></button><div class="position"><span id="pageLabel">Opening book…</span><label id="pdfPageControl" hidden>Page <input id="pdfPage" type="number" min="1" value="1" aria-label="Go to PDF page"></label></div><button id="nextPage" aria-label="Next page"><span>Next</span> →</button></div>
+  </dialog>
+  <div id="toast" class="toast" role="status" hidden></div>
+</body></html>
