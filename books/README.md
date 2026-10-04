@@ -6,7 +6,7 @@ Simple, responsive book search and reader for somestuffv2. Search, covers, viewi
 
 The sibling somestuffserver contains `books.js` and `books-core.mjs`. Its existing dynamic dispatcher automatically loads `/api/books` and `/api/books/*`; no changes to server.js are required. Start/redeploy the existing server normally. It already depends on `cloudscraper`.
 
-`config.js` points the static frontend at `https://somestuffserver.koyeb.app`. Change `apiBase` if your backend address changes. The API must be deployed before searches work on the hosted frontend. Nothing is deployed by copying these files.
+`config.js` points directly at `https://somestuffserver.koyeb.app`. The backend supplies CORS headers for search, covers, files, preflight requests, and errors. Change `apiBase` if the backend address changes. The API must be deployed before searches work on the hosted frontend. Nothing is deployed by copying these files.
 
 Local preview, from somestuffserver:
 
