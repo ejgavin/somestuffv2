@@ -93,7 +93,7 @@ b.src=a;document.head.appendChild(b)}}}}}else b='window.eaglercraftXOpts.contain
   'use strict';
   const nexusURL = 'https://sparkly-bunny-a6142a.netlify.app/embed?adblock=1&codec=nx1&httpbridge=1&httpbridgews=1&longpollws=1&proxyobfuscate=1&restrict=aHR0cHM6Ly9zb21lc3R1ZmZ2Mi5uZXRsaWZ5LmFwcC9tYzE4OC8%3D&sseproxy=1#aHR0cHM6Ly9zb21lc3R1ZmZ2Mi5uZXRsaWZ5LmFwcC9tYzE4OC8=';
 
-  function openInBlank(status) {
+  function openBlankDirect(status) {
     const popup = window.open('about:blank', '_blank');
     if (!popup || popup.closed) {
       status.textContent = 'This embed blocked the new tab. Allow popups and click Open again.';
@@ -101,21 +101,52 @@ b.src=a;document.head.appendChild(b)}}}}}else b='window.eaglercraftXOpts.contain
     }
     try {
       const doc = popup.document;
-      doc.title = 'somestuffv2';
-      doc.documentElement.style.cssText = 'height:100%;background:#000';
+      doc.title = 'Google Classroom';
       doc.body.style.cssText = 'margin:0;height:100%;overflow:hidden;background:#000';
+      const icon = doc.createElement('link');
+      icon.rel = 'icon';
+      icon.href = 'https://ssl.gstatic.com/classroom/favicon.png';
+      doc.head.appendChild(icon);
       const frame = doc.createElement('iframe');
       frame.title = 'Game';
       frame.src = nexusURL;
       frame.allow = 'pointer-lock; fullscreen *; autoplay *; gamepad *';
-      frame.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;border:0';
+      frame.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;border:0;margin:0';
       doc.body.appendChild(frame);
-      popup.opener = null;
       status.textContent = 'Opened in a new tab.';
     } catch (_) {
       popup.close();
       status.textContent = 'Could not open the game. Please click Open again.';
     }
+  }
+
+  function openInBlank(status) {
+    if (window.parent === window) {
+      openBlankDirect(status);
+      return;
+    }
+    const requestId = 'mc188-open-' + Date.now() + '-' + Math.random().toString(36).slice(2);
+    let answered = false;
+    function receiveResult(event) {
+      const data = event.data || {};
+      if (event.source !== window.parent || data.type !== 'nexus-mc188-open-result' || data.requestId !== requestId) return;
+      answered = true;
+      window.removeEventListener('message', receiveResult);
+      clearTimeout(fallbackTimer);
+      status.textContent = data.ok ? 'Opened in a new tab.' : (data.message || 'The embed could not open a new tab. Allow popups and try again.');
+    }
+    window.addEventListener('message', receiveResult);
+    status.textContent = 'Opening in a new tab…';
+    try {
+      window.parent.postMessage({ type: 'nexus-mc188-open', requestId: requestId }, '*');
+    } catch (_) {}
+    const fallbackTimer = setTimeout(function () {
+      if (answered) return;
+      window.removeEventListener('message', receiveResult);
+      // Standalone embeds such as Google Sites can still use their own native
+      // popup permission if their parent does not implement the Nexus handoff.
+      openBlankDirect(status);
+    }, 700);
   }
 
   window.__mc188Preflight = () => new Promise(resolve => {
