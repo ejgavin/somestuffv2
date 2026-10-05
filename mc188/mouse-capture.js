@@ -1,105 +1,139 @@
 (() => {
   'use strict';
 
-  const selector = 'canvas._eaglercraftX_canvas_element';
-  let panel;
-  let button;
-  let message;
-  let awaitingLock = false;
-  let lockDenied = false;
+  const canvasSelector = 'canvas._eaglercraftX_canvas_element';
+  let canvas = null;
+  let grabbed = false;
+  let pending = false;
+  let sandboxDenied = false;
+  let previouslyLocked = false;
+  let originalCursor = '';
 
-  function gameCanvas() {
-    return document.querySelector(selector);
+  function focusCanvas(target) {
+    if (target.tabIndex < 0) target.tabIndex = 0;
+    try { target.focus({ preventScroll: true }); }
+    catch (_) { target.focus(); }
   }
 
-  function focusCanvas(canvas) {
-    if (canvas.tabIndex < 0) canvas.tabIndex = 0;
-    try { canvas.focus({ preventScroll: true }); }
-    catch (_) { canvas.focus(); }
+  function isFallback(target) {
+    return target === canvas && grabbed && document.pointerLockElement !== target;
   }
 
-  function update() {
-    const canvas = gameCanvas();
-    if (!canvas) {
-      if (panel) panel.hidden = true;
-      return;
-    }
-    if (!panel) {
-      panel = document.createElement('div');
-      panel.id = 'mc-mouse-capture';
-      panel.style.cssText = 'position:fixed;top:10px;right:10px;z-index:2147483646;max-width:260px;font:13px/1.4 system-ui,sans-serif;color:#fff;text-align:right;';
-      button = document.createElement('button');
-      button.type = 'button';
-      button.textContent = 'Capture mouse';
-      button.title = 'Click after entering a world. Press Esc to release the mouse.';
-      button.style.cssText = 'border:1px solid #ffffff40;border-radius:6px;background:#17191ce6;color:#fff;padding:7px 11px;font:inherit;cursor:pointer;';
-      message = document.createElement('div');
-      message.setAttribute('role', 'status');
-      message.style.cssText = 'margin-top:6px;padding:6px 8px;border-radius:6px;background:#17191ce6;';
-      message.hidden = true;
-      button.addEventListener('click', capture);
-      panel.append(button, message);
-    }
-    if (!panel.isConnected) document.body.appendChild(panel);
-    const locked = document.pointerLockElement === canvas;
-    panel.hidden = locked;
-    panel.dataset.state = locked ? 'locked' : lockDenied ? 'denied' : 'ready';
-    if (locked) {
-      awaitingLock = false;
-      lockDenied = false;
-      message.hidden = true;
-    }
-    button.disabled = typeof canvas.requestPointerLock !== 'function';
-    if (button.disabled) {
-      const text = 'This browser does not support mouse capture.';
-      if (message.textContent !== text) message.textContent = text;
-      message.hidden = false;
-    }
+  function syncCursor() {
+    if (!canvas) return;
+    canvas.style.cursor = grabbed ? 'none' : originalCursor;
+    canvas.dataset.mcMouseMode = !grabbed ? 'menu'
+      : document.pointerLockElement === canvas ? 'locked' : 'inside-embed';
   }
 
-  function denied(error) {
-    if (!awaitingLock) return;
-    awaitingLock = false;
-    lockDenied = true;
-    panel.hidden = false;
-    panel.dataset.state = 'denied';
-    message.textContent = 'Mouse capture was denied by the browser or embed. Try clicking again.';
-    message.hidden = false;
-    console.warn('[MC188] Mouse capture denied', error || 'pointerlockerror');
+  function failed(error) {
+    pending = false;
+    if (error && error.name === 'SecurityError' && /sandbox|allow-pointer-lock/i.test(error.message)) {
+      if (!sandboxDenied) console.info('[MC188] Embed blocks pointer lock; mouse look remains available inside the game.');
+      sandboxDenied = true;
+    }
+    syncCursor();
   }
 
-  function capture() {
-    const canvas = gameCanvas();
-    if (!canvas || typeof canvas.requestPointerLock !== 'function') return;
-    focusCanvas(canvas);
-    awaitingLock = true;
-    lockDenied = false;
-    message.hidden = true;
-    // Keep the native request inside the click. A timed or forwarded request
-    // can run after the browser's user activation expires.
+  function requestNative() {
+    if (!canvas || !grabbed || pending || sandboxDenied ||
+        document.pointerLockElement === canvas ||
+        typeof canvas.requestPointerLock !== 'function') return;
+    // Retry a real lock only while a user gesture is active. Normal mouse
+    // events still drive the game if the parent embed forbids pointer lock.
+    if (navigator.userActivation && !navigator.userActivation.isActive) return;
+    pending = true;
     try {
       const result = canvas.requestPointerLock();
-      if (result && typeof result.catch === 'function') result.catch(denied);
-    } catch (error) {
-      denied(error);
+      if (result && typeof result.catch === 'function') result.catch(failed);
+    } catch (error) { failed(error); }
+  }
+
+  function setGrabbed(target, value) {
+    if (target !== canvas) {
+      if (canvas) canvas.style.cursor = originalCursor;
+      canvas = target;
+      originalCursor = target.style.cursor;
+    }
+    grabbed = Boolean(value);
+    syncCursor();
+    if (grabbed) {
+      focusCanvas(canvas);
+      requestNative();
+    } else if (document.pointerLockElement === canvas) {
+      try { document.exitPointerLock(); } catch (_) {}
     }
   }
 
-  document.addEventListener('pointerdown', event => {
-    if (event.isTrusted && event.button === 0 && event.target.matches?.(selector)) {
-      focusCanvas(event.target);
+  document.addEventListener('pointerlockchange', () => {
+    const locked = !!canvas && document.pointerLockElement === canvas;
+    pending = false;
+    if (locked && !grabbed) {
+      document.exitPointerLock();
+      return;
+    }
+    // Esc releasing a real lock must return to the menu, rather than silently
+    // enabling the fallback and immediately taking over the mouse again.
+    if (previouslyLocked && !locked) grabbed = false;
+    previouslyLocked = locked;
+    syncCursor();
+  });
+  document.addEventListener('pointerlockerror', () => {
+    pending = false;
+    syncCursor();
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && isFallback(canvas)) {
+      grabbed = false;
+      syncCursor();
     }
   }, true);
-  document.addEventListener('pointerlockchange', update);
-  document.addEventListener('pointerlockerror', () => denied());
+  document.addEventListener('pointerdown', event => {
+    if (!event.isTrusted || event.button !== 0 || !event.target.matches?.(canvasSelector)) return;
+    focusCanvas(event.target);
+    if (event.target === canvas) requestNative();
+  }, true);
 
-  function start() {
-    // The EPW loader replaces the game container while starting. Mount the
-    // control only once its real canvas exists, and keep it across restarts.
-    new MutationObserver(update).observe(document.body, { childList: true, subtree: true });
-    update();
+  window.__mc188Mouse = { setGrabbed, isFallback };
+
+  function replaceOnce(source, before, after) {
+    if (source.indexOf(before) === -1 || source.indexOf(before) !== source.lastIndexOf(before)) {
+      throw new Error('Unsupported MC188 mouse runtime: expected one matching patch location');
+    }
+    return source.replace(before, after);
   }
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', start, { once: true });
-  } else start();
+
+  window.__mc188PrepareLoader = bytes => {
+    try {
+      return replaceOnce(new TextDecoder().decode(bytes),
+        'new Blob([v[A[a]]],{type:"text/javascript;charset=utf-8"})',
+        'new Blob([window.__mc188PrepareRuntime(v[A[a]])],{type:"text/javascript;charset=utf-8"})');
+    } catch (error) {
+      console.warn('[MC188] Mouse fallback loader patch skipped', error);
+      return bytes;
+    }
+  };
+
+  window.__mc188PrepareRuntime = bytes => {
+    try {
+      let source = new TextDecoder().decode(bytes);
+      source = replaceOnce(source,
+        'function t(l){if(Ba){Ca=!!l;var A=performance.now()|0;if(l){xa=!0;try{R.requestPointerLock()}catch(T){}-1!==ua&&window.clearTimeout(ua);ua=-1;3E3>A-fb&&(ua=window.setTimeout(function(){try{R.requestPointerLock()}catch(T){}},3100-(A-fb)))}else if(-1!==ua&&window.clearTimeout(ua),ua=-1,!xa)try{document.exitPointerLock()}catch(T){}}}',
+        'function t(l){Ca=!!l;xa=!1;window.__mc188Mouse.setGrabbed(R,Ca)}');
+      source = replaceOnce(source,
+        'const l=document.pointerLockElement===R;l||Ca&&(fb=performance.now()|0);Ca=l',
+        'const l=document.pointerLockElement===R;l||Ca&&(fb=performance.now()|0);Ca=l||window.__mc188Mouse.isFallback(R)');
+      source = replaceOnce(source,
+        'I.isPointerLocked=function(){return Ba&&(xa||document.pointerLockElement===R)}',
+        'I.isPointerLocked=function(){return Ba&&(xa||document.pointerLockElement===R)||window.__mc188Mouse.isFallback(R)}');
+      source = replaceOnce(source,
+        'I.isMouseGrabSupported=function(){return Ba}',
+        'I.isMouseGrabSupported=function(){return Ba||!!window.__mc188Mouse}');
+      console.info('[MC188] Embedded mouse-look fallback installed');
+      return source;
+    } catch (error) {
+      console.warn('[MC188] Mouse fallback runtime patch skipped', error);
+      return bytes;
+    }
+  };
 })();
