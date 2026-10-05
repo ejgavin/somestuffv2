@@ -121,32 +121,13 @@ b.src=a;document.head.appendChild(b)}}}}}else b='window.eaglercraftXOpts.contain
   }
 
   function openInBlank(status) {
-    if (window.parent === window) {
-      openBlankDirect(status);
+    const isNexusProxy = location.hostname === 'sparkly-bunny-a6142a.netlify.app' &&
+      location.pathname.indexOf('/math/') === 0;
+    if (isNexusProxy) {
+      status.textContent = 'Nexus did not open the tab. Refresh the embed and try again.';
       return;
     }
-    const requestId = 'mc188-open-' + Date.now() + '-' + Math.random().toString(36).slice(2);
-    let answered = false;
-    function receiveResult(event) {
-      const data = event.data || {};
-      if (event.source !== window.parent || data.type !== 'nexus-mc188-open-result' || data.requestId !== requestId) return;
-      answered = true;
-      window.removeEventListener('message', receiveResult);
-      clearTimeout(fallbackTimer);
-      status.textContent = data.ok ? 'Opened in a new tab.' : (data.message || 'The embed could not open a new tab. Allow popups and try again.');
-    }
-    window.addEventListener('message', receiveResult);
-    status.textContent = 'Opening in a new tab…';
-    try {
-      window.parent.postMessage({ type: 'nexus-mc188-open', requestId: requestId }, '*');
-    } catch (_) {}
-    const fallbackTimer = setTimeout(function () {
-      if (answered) return;
-      window.removeEventListener('message', receiveResult);
-      // Standalone embeds such as Google Sites can still use their own native
-      // popup permission if their parent does not implement the Nexus handoff.
-      openBlankDirect(status);
-    }, 700);
+    openBlankDirect(status);
   }
 
   window.__mc188Preflight = () => new Promise(resolve => {
@@ -166,6 +147,7 @@ b.src=a;document.head.appendChild(b)}}}}}else b='window.eaglercraftXOpts.contain
       document.documentElement.dataset.mcPreflight = 'blocked';
       message.textContent = 'Mouse capture is blocked here. Open the game in a new tab.';
       button.textContent = 'Open';
+      button.setAttribute('data-mc188-open', '1');
       button.onclick = () => openInBlank(status);
     }
 
