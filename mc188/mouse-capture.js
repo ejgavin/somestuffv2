@@ -126,6 +126,11 @@
       source = replaceOnce(source,
         'I.isPointerLocked=function(){return Ba&&(xa||document.pointerLockElement===R)}',
         'I.isPointerLocked=function(){return Ba&&(xa||document.pointerLockElement===R)||window.__mc188Mouse.isFallback(R)}');
+      // The native handler consumes clicks while waiting for pointer lock.
+      // During the embed fallback, send both mouse buttons to the game instead.
+      source = replaceOnce(source,
+        'Ba&&Ca&&document.pointerLockElement!==R?t(1):Z(0,0,{eventType:0,posX:l.offsetX,posY:l.offsetY,button:l.button})',
+        'Ba&&Ca&&document.pointerLockElement!==R&&!window.__mc188Mouse.isFallback(R)?t(1):Z(0,0,{eventType:0,posX:l.offsetX,posY:l.offsetY,button:l.button})');
       source = replaceOnce(source,
         'I.isMouseGrabSupported=function(){return Ba}',
         'I.isMouseGrabSupported=function(){return Ba||!!window.__mc188Mouse}');
