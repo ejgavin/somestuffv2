@@ -19,7 +19,7 @@ Open http://127.0.0.1:8788/books/. The preview uses the local backend automatica
 ## API
 
 - `GET /api/books?query=alice&lang=en&limit=40&page=1` returns filtered metadata and temporary backend URLs.
-- `GET /api/books/file/<token>` returns EPUB, PDF, or text for viewing.
+- `GET /api/books/file/<token>` returns EPUB, PDF, or text for viewing, converting other supported formats when necessary.
 - `GET /api/books/file/<token>?download=1` returns the book with attachment headers.
 - `GET /api/books/cover/<token>` returns a cover image.
 
@@ -38,7 +38,7 @@ cloudscraper can solve some Cloudflare challenges, but it cannot guarantee acces
 
 EPUB: chapter dropdown, page turning, keyboard arrows, text size, three themes, fullscreen, saved reading position. EPUB scripts are disabled and book markup is sanitized before rendering. Remote content is blocked inside chapter pages.
 
-PDF: canvas rendering with the bundled PDF.js worker, chapter outline where provided, page navigation, direct page entry, zoom, and saved page. Text: scroll reader. Other returned formats are download-only.
+PDF: canvas rendering with the bundled PDF.js worker, chapter outline where provided, page navigation, direct page entry, zoom, and saved page. Text: scroll reader. Additional formats are converted by the backend as described below.
 
 Recent reads (up to 30), the saved shelf, and positions stay in localStorage on the current browser. Favorites keep metadata, not downloaded books. Downloads go through backend-issued URLs and are saved by the browser with the book's filename.
 
@@ -49,3 +49,12 @@ Filtering is always applied in the backend to title, author, description, series
 ## Bundled libraries
 
 EPUB.js 0.3.93, JSZip 3.10.1, PDF.js 3.11.174, DOMPurify 3.2.7. All runtime assets are local, with license files in vendor/. No third-party CDN is needed to read.
+
+## Additional reader formats
+
+The existing Node service reads MOBI/AZW/AZW3/PRC, FB2/FBZ, HTML/HTM, RTF, DOCX, and ODT with pure JavaScript dependencies. It presents extracted text in the reader, with headings, a chapter menu, theme, font size, and saved position. The downloaded file keeps its original format.
+
+Other formats use optional tools detected by that same Node process: Calibre (`ebook-convert`) handles additional ebook and comic formats, DjVuLibre (`ddjvu`) renders scanned DjVu to PDF, and libarchive (`bsdtar`) helps prepare CBR/CB7 comics. Set `BOOKS_EBOOK_CONVERT`, `BOOKS_DDJVU`, or `BOOKS_BSDTAR` if a tool is installed outside PATH. No separate Dockerfile or converter service is used. The reader checks `GET /api/books/capabilities` and only shows Read for formats the current runtime can open. A plain Node runtime still reads the pure-JavaScript formats and keeps original downloads available.
+
+Initial conversion may take longer than opening EPUB/PDF. Prepared books are cached with bounded memory; at most two conversions run at once, with size limits, a two-minute timeout, and temporary-directory cleanup.
+An encrypted/DRM-protected or damaged edition may not convert. Text extraction does not preserve all images or layout; some AZW3 books also lose section structure. Other converted editions may paginate differently from the original. EPUB scripts remain disabled and markup is sanitized before rendering. No third-party online conversion service receives book files.
