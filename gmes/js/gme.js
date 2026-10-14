@@ -75,7 +75,6 @@ async function fetchGameHtml(game,timeoutMs=7000){
   source.searchParams.set('t',Date.now());
   return requestText(source.href,timeoutMs);
 }
-
 // YouTube Playables wrappers need a small standalone bridge outside YouTube.
 function standalonePlayables(gameFile){
   var key='gmes-playables-'+gameFile,instance=null,pendingMessages=[];
@@ -596,13 +595,13 @@ async function loadGames(){
   grid.innerHTML='<div class="loading"><span class="loader"></span><p>Loading games…</p></div>';
   try{
     const raw=await fetchGameList();
-    const playable=raw.filter(game=>game&&String(game.id)!=='-1'&&game.url&&game.name&&!isMinecraftGame(game)&&!isSoundboardGame(game)&&!isFilteredOutGame(game));
-    state.games=playable.map((game,index)=>{
+    const normalized=raw.filter(game=>game&&String(game.id)!=='-1'&&game.url&&game.name&&!isMinecraftGame(game)&&!isSoundboardGame(game)).map((game,index)=>{
       const listedSourceUrl=resolveFeedUrl(game.url,'{HTML_URL}',GAME_CDN_BASE);
       const sourceUrl=canonicalGameSourceUrl(game,listedSourceUrl);
       const cover=game.cover?resolveFeedUrl(game.cover,'{COVER_URL}',COVER_CDN_BASE):'';
       return {...game,id:String(game.id??index),url:fileName(listedSourceUrl)||String(game.id??index),sourceUrl,cover,port:Array.isArray(game.special)&&game.special.includes('port'),featured:Boolean(game.featured)||index<12};
     });
+    state.games=normalized.filter(game=>!isFilteredOutGame(game)&&!/^basketball legends$/i.test(String(game.name||'').trim()));
     applyFilters();
     var params=new URLSearchParams(location.search),testGame=params.get('testGame');
     if(testGame&&testGame.toLowerCase()==='all'){
@@ -660,8 +659,8 @@ async function loadGameDocument(game){
   $('#frame-retry').hidden=true;
   $('#frame-loading').classList.remove('hidden');
   frame.onload=()=>{frame.onload=null;setTimeout(()=>$('#frame-loading').classList.add('hidden'),350)};
-  var directFrameUrl=DIRECT_GAME_FRAMES[String(game.id)];
-  if(directFrameUrl){frame.removeAttribute('srcdoc');frame.src=directFrameUrl;return}
+  var directFrameUrl=game.iframeUrl||DIRECT_GAME_FRAMES[String(game.id)];
+  if(directFrameUrl){releaseGameDocumentUrls(frame);frame.removeAttribute('srcdoc');frame.src=directFrameUrl;return}
   try{
     const html=await fetchGameHtml(game);
     setGameDocument(frame,rewrittenGameHtml(html,game.sourceUrl,game),game);
@@ -813,7 +812,7 @@ async function inspectGame(game,timeoutMs){
   var slowGameId=String(game.id);if(['796','807'].indexOf(slowGameId)!==-1)probeTimeoutMs=Math.max(probeTimeoutMs,35000);if(slowGameId==='451')probeTimeoutMs=Math.max(probeTimeoutMs,40000);else if(slowGameId==='456')probeTimeoutMs=Math.max(probeTimeoutMs,35000);else if(slowGameId==='457')probeTimeoutMs=Math.max(probeTimeoutMs,27000);else if(slowGameId==='460')probeTimeoutMs=Math.max(probeTimeoutMs,65000);else if(slowGameId==='806')probeTimeoutMs=Math.max(probeTimeoutMs,60000);else if(slowGameId==='844')probeTimeoutMs=Math.max(probeTimeoutMs,35000);else if(slowGameId==='856')probeTimeoutMs=Math.max(probeTimeoutMs,45000);else if(slowGameId==='847')probeTimeoutMs=Math.max(probeTimeoutMs,65000);else if(['50','52','53'].indexOf(slowGameId)!==-1)probeTimeoutMs=Math.max(probeTimeoutMs,25000);
   if(/^(?:218|219|22\d|23[01])$/.test(String(game.id)))probeTimeoutMs=Math.max(probeTimeoutMs,18000);
   if(String(game.id)==='627')probeTimeoutMs=Math.max(probeTimeoutMs,12000);
-  if(DIRECT_GAME_FRAMES[String(game.id)])return{id:game.id,name:game.name,url:game.url,status:'review',label:'External game frame; verify gameplay manually',signals:{loaded:false,canvas:0,media:0,players:0,images:0,graphics:0,interactive:0,textChars:0,loadEvent:false,timedOut:false},errors:[],failedResources:[],sourceMs:0,probeMs:0,elapsedMs:Date.now()-started,game:game};
+  if(game.iframeUrl||DIRECT_GAME_FRAMES[String(game.id)])return{id:game.id,name:game.name,url:game.url,status:'review',label:'External game frame; verify gameplay manually',signals:{loaded:false,canvas:0,media:0,players:0,images:0,graphics:0,interactive:0,textChars:0,loadEvent:false,timedOut:false},errors:[],failedResources:[],sourceMs:0,probeMs:0,elapsedMs:Date.now()-started,game:game};
   try{
     var sourceStarted=Date.now(),source=await fetchGameHtml(game,Math.max(4500,Math.min(12000,timeoutMs)));sourceMs=Date.now()-sourceStarted;
     frame=document.createElement('iframe');frame.title='Audit: '+game.name;frame.setAttribute('aria-hidden','true');frame.style.cssText='position:fixed;left:0;top:0;width:960px;height:540px;border:0;opacity:0;pointer-events:none;z-index:9998;';

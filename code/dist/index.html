@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#f3f4f6" />
+    <meta name="description" content="A simple browser based Python and Java code runner." />
+    <title>Code Bench</title>
+    <link rel="icon" href="./mark.svg" type="image/svg+xml" />
+    <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
+    <link rel="stylesheet" href="./styles.css?v=8" />
+    <script src="./app.js?v=21" defer></script>
+  </head>
+  <body>
+    <div class="page-shell">
+      <header class="topbar">
+        <a class="brand" href="./">Code Bench</a>
+        <span class="topbar-status"><span class="live-dot"></span> Runs in your browser</span>
+      </header>
+
+      <main>
+        <section class="intro" aria-labelledby="page-title">
+          <h1 id="page-title">Python and Java</h1>
+          <p>Write code and run it in your browser.</p>
+        </section>
+
+        <section class="playground" aria-label="Code playground">
+          <div class="workbench-toolbar">
+            <div class="language-tabs" role="tablist" aria-label="Choose a programming language">
+              <button class="language-tab is-active" type="button" role="tab" aria-selected="true" data-language="python">Python</button>
+              <button class="language-tab" type="button" role="tab" aria-selected="false" data-language="java">Java</button>
+            </div>
+
+            <div class="toolbar-actions">
+              <label class="sr-only" for="exampleSelect">Load an example</label>
+              <select id="exampleSelect" class="example-select">
+                <option value="">Examples</option>
+                <option value="turtle">Turtle flower</option>
+                <option value="python">Python quick start</option>
+                <option value="java">Java hello world</option>
+              </select>
+              <button id="packageToggle" class="quiet-button package-toggle" type="button" aria-expanded="false" aria-controls="packagePanel">Packages <span id="packageButtonCount" class="output-count">0</span></button>
+              <button id="resetButton" class="quiet-button reset-button" type="button">Reset</button>
+              <button id="runButton" class="run-button" type="button"><span>Run</span><kbd>⌘ ↵</kbd></button>
+              <button id="stopButton" class="stop-button" type="button" hidden>Stop</button>
+            </div>
+          </div>
+
+          <div id="packagePanel" class="package-panel" hidden>
+            <div class="package-panel-top">
+              <div class="package-copy">
+                <strong>Python packages</strong>
+                <span>Python’s built-in library and Turtle are ready. Supported imports load when you run.</span>
+              </div>
+              <button id="closePackagePanel" class="close-button" type="button" aria-label="Close package panel">×</button>
+            </div>
+            <form id="packageForm" class="package-form">
+              <label class="sr-only" for="packageInput">Package name</label>
+              <input id="packageInput" type="text" placeholder="Package name, e.g. numpy" autocomplete="off" />
+              <button class="install-button" type="submit">Install</button>
+            </form>
+            <section class="package-installed" aria-labelledby="packageListHeading">
+              <div class="package-list-heading">
+                <strong id="packageListHeading">Loaded this session</strong>
+                <span id="packageCount" class="package-count">0</span>
+              </div>
+              <ul id="packageList" class="package-list" aria-live="polite"></ul>
+              <p id="packageEmpty" class="package-empty">Run code that imports a package, or install one above, and it will show here.</p>
+            </section>
+          </div>
+
+          <div class="code-workspace">
+            <aside class="files-pane" aria-label="Project files">
+              <div class="files-heading"><span id="projectFilesHeading">Python files</span><button id="addFileButton" class="file-icon-button" type="button" aria-label="New file" title="New file">+</button></div>
+              <div class="files-actions">
+                <button id="uploadFilesButton" class="file-action" type="button">Upload files</button>
+                <button id="uploadFolderButton" class="file-action" type="button">Add folder</button>
+              </div>
+              <form id="newFileForm" class="new-file-form" hidden>
+                <label class="sr-only" for="newFileInput">File name</label>
+                <input id="newFileInput" type="text" placeholder="helper.py" autocomplete="off" />
+                <button type="submit" aria-label="Add file">Add</button>
+                <button id="cancelNewFile" type="button" aria-label="Cancel">×</button>
+              </form>
+              <div id="fileList" class="file-list" role="list" aria-label="Files in this project"></div>
+              <button id="downloadProject" class="download-project" type="button">Download project</button>
+              <input id="uploadInput" type="file" multiple hidden />
+              <input id="folderInput" type="file" multiple webkitdirectory directory hidden />
+            </aside>
+
+            <section class="editor-pane" aria-label="Code editor">
+              <div class="editor-main">
+                <div class="pane-heading editor-heading">
+                  <span id="fileName" class="file-name">main.py</span>
+                  <span id="runtimeName" class="runtime-name">Python</span>
+                </div>
+                <div id="editorFrame" class="editor-frame">
+                  <div id="lineNumbers" class="line-numbers" aria-hidden="true"></div>
+                  <textarea id="editor" class="editor" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" aria-label="Python code"></textarea>
+                </div>
+                <div id="assetPreview" class="asset-preview" hidden>
+                  <img id="assetImage" alt="Uploaded image preview" hidden />
+                  <p id="assetInfo"></p>
+                </div>
+                <div id="editorStatusbar" class="editor-statusbar">
+                  <div class="runtime-status"><span id="runtimeDot" class="status-dot"></span><span id="runtimeStatus">Ready</span></div>
+                  <button id="typoHint" class="typo-hint" type="button" hidden></button>
+                  <div class="editor-status-right">
+                    <span id="cursorPosition" class="cursor-position">Ln 1, Col 1</span>
+                    <div class="shortcut-hint"><kbd>Tab</kbd> indent · <kbd>⌘</kbd><kbd>Enter</kbd> run</div>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <section class="output-pane" aria-label="Program output">
+              <div class="pane-heading output-heading">
+                <div class="output-tabs" role="tablist" aria-label="Choose output view">
+                  <button class="output-tab is-active" type="button" role="tab" aria-selected="true" data-output="drawing">Canvas</button>
+                  <button class="output-tab" type="button" role="tab" aria-selected="false" data-output="console">Console <span id="outputCount" class="output-count">0</span></button>
+                </div>
+                <div class="output-state"><span id="outputDot" class="status-dot"></span><span id="outputStatus">Idle</span></div>
+              </div>
+
+              <div id="drawingView" class="output-view drawing-view">
+                <div class="canvas-heading"><span>Turtle canvas</span><button id="clearCanvas" class="canvas-clear" type="button">Clear</button></div>
+                <div class="canvas-wrap">
+                  <canvas id="turtleCanvas" aria-label="Python turtle drawing canvas"></canvas>
+                  <div id="canvasNote" class="canvas-note" hidden></div>
+                </div>
+              </div>
+
+              <div id="consoleView" class="output-view console-view" hidden>
+                <div class="console-heading"><span>Program output</span><button id="clearConsole" class="canvas-clear" type="button">Clear</button></div>
+                <div id="consoleOutput" class="console-output" role="log" aria-live="polite">
+                  <span class="console-placeholder">Output will appear here.</span>
+                </div>
+                <form id="consoleInputForm" class="console-input-form" hidden>
+                  <label id="consoleInputLabel" for="consoleInput">Program input</label>
+                  <div class="console-input-row">
+                    <span class="console-input-prompt" aria-hidden="true">›</span>
+                    <input id="consoleInput" type="text" autocomplete="off" placeholder="Type a response" />
+                    <button type="submit">Send</button>
+                  </div>
+                </form>
+              </div>
+            </section>
+          </div>
+
+          <div class="workspace-footer">
+            <p id="runtimeCaption">Turtle drawings appear on the canvas.</p>
+            <p>Python needs an internet connection</p>
+          </div>
+        </section>
+      </main>
+    </div>
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  </body>
+</html>
