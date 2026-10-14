@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#09110f">
+  <meta name="description" content="A private Texas Hold'em table for friends. Free play chips, no accounts, no real money.">
+  <title>Sunday Club — Poker Night</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script src="./config.js"></script>
+  <script defer src="./app.js"></script>
+</head>
+<body>
+  <div class="grain" aria-hidden="true"></div>
+  <main class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="./" aria-label="Sunday Club home">
+        <span class="brand-mark" aria-hidden="true">♠</span>
+        <span><strong>SUNDAY</strong><small>CLUB</small></span>
+      </a>
+      <div class="topbar-right">
+        <span class="play-money"><span class="coin-dot"></span> PLAY CHIPS ONLY</span>
+        <button class="icon-button" id="rulesButton" type="button" aria-label="Poker rules" title="Poker rules">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M9.8 9a2.3 2.3 0 1 1 3.8 1.7c-1 .9-1.6 1.2-1.6 2.8M12 17h.01"></path></svg>
+        </button>
+      </div>
+    </header>
+
+    <section class="screen home-screen" id="homeScreen">
+      <div class="hero">
+        <div class="hero-copy">
+          <div class="eyebrow"><span class="eyebrow-line"></span> THE HOME GAME, ONLINE</div>
+          <h1>Your people.<br><em>Your table.</em></h1>
+          <p class="hero-description">A proper game of Hold’em, minus the drive home. Make a private table, send the code, and deal the first hand.</p>
+          <div class="hero-foot">
+            <span class="avatar-stack" aria-hidden="true"><i>J</i><i>M</i><i>A</i><b>+</b></span>
+            <span>Just your crew<br><small>No account needed</small></span>
+          </div>
+        </div>
+        <div class="hero-art" aria-hidden="true">
+          <div class="art-halo"></div>
+          <div class="art-card art-card-back"><span>♣</span></div>
+          <div class="art-card art-card-front"><small>A</small><span>♠</span><small class="card-bottom">A</small></div>
+          <div class="art-chip art-chip-one">SC</div>
+          <div class="art-chip art-chip-two">SC</div>
+          <div class="art-spark spark-one">✳</div><div class="art-spark spark-two">✦</div>
+        </div>
+      </div>
+
+      <div class="entry-grid">
+        <form class="entry-card create-card" id="createForm">
+          <div class="card-topline"><span class="step-number">01</span><span class="card-kicker">HOST A TABLE</span><span class="card-arrow">↗</span></div>
+          <h2>Deal us in.</h2>
+          <p>Set the table. Your friends can join as soon as it’s open.</p>
+          <label class="field-label" for="hostName">YOUR NAME</label>
+          <input id="hostName" name="name" maxlength="18" autocomplete="nickname" placeholder="What should we call you?" required>
+          <div class="setting-row">
+            <label><span class="field-label">STARTING STACK</span><select name="stack"><option value="1000">1,000 chips</option><option value="1500">1,500 chips</option><option value="2000">2,000 chips</option><option value="500">500 chips</option></select></label>
+            <label><span class="field-label">BLINDS</span><select name="blind"><option value="10">5 / 10</option><option value="20">10 / 20</option><option value="5">2 / 5</option></select></label>
+          </div>
+          <button class="primary-button" type="submit"><span>Create private table</span><span class="button-icon">↗</span></button>
+          <small class="fine-print">Texas Hold’em · Up to 6 players · Free play</small>
+        </form>
+
+        <form class="entry-card join-card" id="joinForm">
+          <div class="card-topline"><span class="step-number">02</span><span class="card-kicker">JOIN YOUR FRIENDS</span><span class="card-arrow">↗</span></div>
+          <h2>Got a code?</h2>
+          <p>Pull up a chair. Enter the invite code your host sent you.</p>
+          <label class="field-label" for="joinName">YOUR NAME</label>
+          <input id="joinName" name="name" maxlength="18" autocomplete="nickname" placeholder="What should we call you?" required>
+          <label class="field-label code-label" for="joinCode">TABLE CODE</label>
+          <input class="code-input" id="joinCode" name="code" maxlength="6" autocapitalize="characters" autocomplete="one-time-code" placeholder="A B C 1 2 3" required>
+          <button class="secondary-button" type="submit"><span>Join the table</span><span class="button-icon">→</span></button>
+          <small class="fine-print">The code is private. Only share it with your group.</small>
+        </form>
+      </div>
+      <footer class="home-footer"><span>NO DOWNLOADS. NO ACCOUNTS. JUST A GOOD HAND.</span><span>PLAY CHIPS HAVE NO CASH VALUE.</span></footer>
+    </section>
+
+    <section class="screen room-screen" id="roomScreen" hidden>
+      <div class="room-heading">
+        <div>
+          <button class="back-link" id="backHome" type="button">← Back to lobby</button>
+          <div class="eyebrow"><span class="eyebrow-line"></span><span id="roomStatusLabel">PRIVATE TABLE</span></div>
+          <h1 id="roomTitle">The table</h1>
+          <p id="roomSubTitle">Waiting for the rest of your crew.</p>
+        </div>
+        <div class="invite-box">
+          <div><span class="field-label">INVITE CODE</span><strong id="roomCode">······</strong></div>
+          <button class="copy-button" id="copyCode" type="button" aria-label="Copy invite code">Copy <span>↗</span></button>
+        </div>
+      </div>
+
+      <section class="pregame-lobby" id="preGameLobby" aria-label="Private table lobby" hidden>
+        <div class="lobby-stage">
+          <div class="lobby-stage-heading">
+            <div><span class="lobby-kicker">THE TABLE IS OPEN</span><span class="lobby-live"><i></i><span id="lobbyConnectionLabel">CONNECTING</span></span></div>
+            <strong id="lobbyStageCount">1 / 6 SEATS</strong>
+          </div>
+          <div class="lobby-table-scene" aria-hidden="true">
+            <div class="lobby-table-glow"></div>
+            <div class="lobby-table-oval"><span class="lobby-spade">♠</span><strong>SUNDAY CLUB</strong><small>YOUR PRIVATE TABLE</small></div>
+            <div class="lobby-playing-cards"><i>A<span>♠</span></i><i>K<span>♥</span></i></div>
+            <span class="lobby-orbit orbit-a"></span><span class="lobby-orbit orbit-b"></span>
+          </div>
+          <div class="lobby-seat-grid" id="lobbySeatGrid" aria-live="polite" aria-label="Table seats"></div>
+          <div class="lobby-stage-footer"><span class="lobby-pulse"></span><span id="lobbyStageMessage">Share the code and bring your crew in.</span><span class="lobby-stage-note">UP TO 6 PLAYERS</span></div>
+        </div>
+
+        <aside class="lobby-control-panel">
+          <div class="lobby-control-heading"><span>ROOM LINEUP</span><span id="lobbyRosterCount">1 PLAYER</span></div>
+          <h2>Pull up a chair.</h2>
+          <p class="lobby-control-copy">Your friends appear here as soon as they join. Share the invite code to fill the table.</p>
+          <div class="lobby-player-list" id="lobbyPlayerList" aria-live="polite"></div>
+          <div class="lobby-settings-row"><span>BUY-IN <strong id="lobbyBuyIn">1,000</strong></span><span>BLINDS <strong id="lobbyBlinds">5 / 10</strong></span></div>
+          <div class="lobby-start-block" id="hostStartPanel">
+            <div class="lobby-ready-copy"><span class="ready-icon">♧</span><span><strong id="readyCount">1 / 6 seats filled</strong><small id="readyHint">Share the code. You can start once one friend joins.</small></span></div>
+            <button class="primary-button start-button lobby-start-button" id="startGame" type="button" disabled><span>Start the game</span><span class="button-icon">↗</span></button>
+          </div>
+          <div class="lobby-guest-wait" id="guestStartPanel" hidden><span class="guest-wait-icon">◷</span><span><strong>You're on the guest list</strong><small id="guestWaitMessage">Waiting for the host to start the game.</small></span></div>
+          <div class="lobby-freeplay-note"><span>✦</span> Free play chips · No account needed</div>
+        </aside>
+      </section>
+
+      <div class="room-layout" id="roomLayout" hidden>
+        <section class="table-panel">
+          <div class="table-toolbar">
+            <div class="live-label"><span class="live-dot"></span><span id="connectionLabel">CONNECTING</span></div>
+            <div class="toolbar-meta"><span id="handNumber">LOBBY</span><span class="toolbar-divider"></span><span id="blindLabel">BLINDS 5 / 10</span></div>
+          </div>
+          <div class="felt-wrap">
+            <div class="felt-rim"></div>
+            <div class="felt-table">
+              <div class="table-stitch"></div>
+              <div class="felt-center">
+                <div class="pot-line"><span>POT</span><strong id="potAmount">0</strong><small>CHIPS</small></div>
+                <div class="board" id="communityCards" aria-label="Community cards"></div>
+                <div class="table-message" id="tableMessage">Your table is ready.</div>
+              </div>
+              <div class="seat-layer" id="seatLayer"></div>
+              <div class="dealer-chip" id="dealerChip" hidden>D</div>
+            </div>
+          </div>
+          <div class="player-area" id="playerArea" hidden>
+            <div class="hand-caption"><span>YOUR HAND</span><span id="handStrength"></span></div>
+            <div class="private-cards" id="privateCards"></div>
+          </div>
+          <div class="action-area" id="actionArea" hidden>
+            <div class="action-status"><span class="turn-pulse"></span><strong id="turnLabel">Your turn</strong><small id="toCallLabel">Choose your move</small></div>
+            <div class="action-controls">
+              <button class="fold-button" data-action="fold" type="button">Fold</button>
+              <button class="check-button" data-action="check" type="button">Check</button>
+              <button class="call-button" data-action="call" type="button">Call <b id="callAmount">0</b></button>
+              <div class="raise-control">
+                <label for="raiseRange">RAISE TO <strong id="raiseValue">20</strong></label>
+                <input id="raiseRange" type="range" min="20" max="1000" step="5" value="20">
+              </div>
+              <button class="raise-button" data-action="raise" type="button">Raise <span>↗</span></button>
+            </div>
+          </div>
+          <div class="next-hand-row" id="nextHandRow" hidden>
+            <p id="resultMessage">Hand complete.</p>
+            <button class="primary-button start-button" id="nextHand" type="button"><span>Deal next hand</span><span class="button-icon">↗</span></button>
+          </div>
+        </section>
+        <aside class="side-panel">
+          <div class="side-card roster-card">
+            <div class="side-card-heading"><span>AT THE TABLE</span><span id="seatCount">0 / 6</span></div>
+            <div class="player-list" id="playerList"></div>
+            <div class="table-settings"><span>BUY-IN</span><strong id="buyInLabel">1,000</strong><span>BLINDS</span><strong id="sideBlindLabel">5 / 10</strong></div>
+          </div>
+          <div class="side-card hand-card">
+            <div class="side-card-heading"><span>HOW TO PLAY</span><span class="small-spade">♠</span></div>
+            <p>Make the best five-card hand from your two cards and the five on the table.</p>
+            <button class="text-button" id="showRules" type="button">See hand rankings <span>↗</span></button>
+          </div>
+          <button class="leave-button" id="leaveRoom" type="button">Leave this table <span>↗</span></button>
+        </aside>
+      </div>
+    </section>
+  </main>
+
+  <dialog class="rules-dialog" id="rulesDialog">
+    <form method="dialog"><button class="dialog-close" aria-label="Close">×</button></form>
+    <div class="eyebrow"><span class="eyebrow-line"></span> QUICK REFERENCE</div>
+    <h2>Hand rankings</h2>
+    <p class="rules-intro">From strongest to highest card. The best five cards play.</p>
+    <ol class="rank-list">
+      <li><b>01</b><span><strong>Royal flush</strong><small>A, K, Q, J, 10, same suit</small></span><i>♠</i></li>
+      <li><b>02</b><span><strong>Straight flush</strong><small>Five in a row, same suit</small></span><i>♦</i></li>
+      <li><b>03</b><span><strong>Four of a kind</strong><small>Four cards of the same rank</small></span><i>♠</i></li>
+      <li><b>04</b><span><strong>Full house</strong><small>Three of a kind plus a pair</small></span><i>♦</i></li>
+      <li><b>05</b><span><strong>Flush</strong><small>Five cards of the same suit</small></span><i>♠</i></li>
+      <li><b>06</b><span><strong>Straight</strong><small>Five cards in a row</small></span><i>♦</i></li>
+      <li><b>07</b><span><strong>Three of a kind</strong><small>Three cards of the same rank</small></span><i>♠</i></li>
+      <li><b>08</b><span><strong>Two pair</strong><small>Two different pairs</small></span><i>♦</i></li>
+      <li><b>09</b><span><strong>One pair</strong><small>Two cards of the same rank</small></span><i>♠</i></li>
+      <li><b>10</b><span><strong>High card</strong><small>Your highest card</small></span><i>♦</i></li>
+    </ol>
+    <p class="money-note">Sunday Club uses virtual chips for fun. Chips have no cash value and cannot be bought or sold.</p>
+  </dialog>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

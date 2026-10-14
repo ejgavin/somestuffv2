@@ -602,6 +602,7 @@ async function loadGames(){
       return {...game,id:String(game.id??index),url:fileName(listedSourceUrl)||String(game.id??index),sourceUrl,cover,port:Array.isArray(game.special)&&game.special.includes('port'),featured:Boolean(game.featured)||index<12};
     });
     state.games=normalized.filter(game=>!isFilteredOutGame(game)&&!/^basketball legends$/i.test(String(game.name||'').trim()));
+    state.games.push({id:'sunday-club-poker',name:'Sunday Club Poker',url:'sunday-club-poker',iframeUrl:new URL('./poker/index.html',location.href).href,featured:true});
     applyFilters();
     var params=new URLSearchParams(location.search),testGame=params.get('testGame');
     if(testGame&&testGame.toLowerCase()==='all'){
