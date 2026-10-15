@@ -1,4 +1,4 @@
-# Sunday Club Poker
+# Some Stuff Poker
 
 A standalone free-play Texas Hold'em room for somestuffv2.
 
@@ -16,8 +16,8 @@ and sends each player only their own hole cards until showdown. No WebSocket or
 client-side peer connection is used.
 
 somestuffserver/poker.js is the API module. The production somestuffserver
-dispatcher exposes it automatically at /api/poker; the small local
-server.mjs also routes these endpoints for local previews.
+dispatcher exposes it automatically at /api/poker. Local previews call that
+same production API endpoint.
 
 ## Room lifetime
 
@@ -28,6 +28,5 @@ value.
 
 ## Preview
 
-Put this folder at somestuffv2/poker. Local pages use
-http://127.0.0.1:8787/api/poker; hosted pages use the
+Put this folder at somestuffv2/poker. Local and hosted pages use the
 somestuffserver.koyeb.app API.

@@ -1,11 +1,11 @@
 (() => {
   'use strict';
-  const API = String(window.SUNDAY_POKER_CONFIG && window.SUNDAY_POKER_CONFIG.apiBase || 'https://somestuffserver.koyeb.app/api/poker').replace(/\/+$/, '');
+  const API = String(window.SOME_STUFF_POKER_CONFIG && window.SOME_STUFF_POKER_CONFIG.apiBase || 'https://somestuffserver.koyeb.app/api/poker').replace(/\/+$/, '');
   const SESSION_KEY = 'sunday-club-private-table';
   const $ = (id) => document.getElementById(id);
   const home = $('homeScreen'), roomScreen = $('roomScreen'), preGameLobby = $('preGameLobby'), roomLayout = $('roomLayout'), toast = $('toast');
   let session = null, room = null, pollController = null, toastTimer = 0, pollGeneration = 0, raiseTarget = 0, busy = false;
-  let lastLobbySeatsMarkup = '', lastLobbyRosterMarkup = '', lastRoomRosterMarkup = '';
+  let lastLobbyRosterMarkup = '', lastRoomRosterMarkup = '';
 
   function notify(message) {
     toast.textContent = message;
@@ -112,7 +112,7 @@
   $('createForm').addEventListener('submit', (event) => {
     event.preventDefault();
     submitForm(event.currentTarget, '/create', (form) => ({
-      name: form.get('name'), startingStack: Number(form.get('stack')), smallBlind: Number(form.get('blind'))
+      name: form.get('name'), startingStack: Number(form.get('stack')), smallBlind: Number(form.get('blind')), maxPlayers: Number(form.get('maxPlayers'))
     }));
   });
   $('joinForm').addEventListener('submit', (event) => {
@@ -141,7 +141,7 @@
     preGameLobby.hidden = !inLobby;
     roomLayout.hidden = inLobby;
     $('roomCode').textContent = room.code;
-    $('roomTitle').textContent = room.name || 'Sunday Club';
+    $('roomTitle').textContent = room.name || 'Some Stuff Poker';
     $('roomStatusLabel').textContent = inLobby ? 'PRIVATE TABLE' : 'HAND ' + (hand ? hand.number : 1);
     $('roomSubTitle').textContent = inLobby ? 'Send the code around. The game starts when everyone is seated.' : (hand && hand.message || (handLive ? (hand.turnPlayerName || 'Hand in progress') : 'Hand complete.'));
     $('handNumber').textContent = inLobby ? 'LOBBY' : 'HAND ' + (hand ? hand.number : 1);
@@ -149,10 +149,12 @@
     $('sideBlindLabel').textContent = room.settings.smallBlind + ' / ' + room.settings.bigBlind;
     $('buyInLabel').textContent = Number(room.settings.startingStack).toLocaleString();
     $('seatCount').textContent = room.players.length + ' / ' + room.settings.maxPlayers;
-    $('lobbyRosterCount').textContent = room.players.length + (room.players.length === 1 ? ' PLAYER' : ' PLAYERS');
+    $('lobbyRosterCount').textContent = room.players.length + ' / ' + room.settings.maxPlayers + ' SEATED';
     $('lobbyStageCount').textContent = room.players.length + ' / ' + room.settings.maxPlayers + ' SEATS';
     $('lobbyBuyIn').textContent = Number(room.settings.startingStack).toLocaleString();
     $('lobbyBlinds').textContent = room.settings.smallBlind + ' / ' + room.settings.bigBlind;
+    $('lobbySeatLimit').value = String(room.settings.maxPlayers);
+    $('lobbySeatLimit').disabled = !host || busy;
     $('potAmount').textContent = Number(hand && hand.pot || 0).toLocaleString();
     $('tableMessage').textContent = hand && hand.message || (inLobby ? 'Invite your friends, then deal in.' : handLive ? (hand.turnPlayerName ? hand.turnPlayerName + ' is up' : 'Cards on the table') : 'The hand is in the books.');
     renderPlayers();
@@ -162,10 +164,10 @@
     $('hostStartPanel').hidden = !host;
     $('guestStartPanel').hidden = host;
     const hostPlayer = room.players.find((player) => player.host);
-    $('guestWaitMessage').textContent = hostPlayer ? hostPlayer.name + ' will start once everyone is ready.' : 'Waiting for the host to start the game.';
+    $('guestWaitMessage').textContent = hostPlayer ? hostPlayer.name + ' will start the first hand.' : 'Waiting for the host to start.';
     $('readyCount').textContent = room.players.length + ' / ' + room.settings.maxPlayers + ' seats filled';
-    $('readyHint').textContent = room.players.length < 2 ? 'Invite one friend to unlock the first deal.' : room.players.length >= room.settings.maxPlayers ? 'Full table. You are ready to deal.' : 'Your crew is here. Start whenever you are ready.';
-    $('lobbyStageMessage').textContent = room.players.length < 2 ? 'Share the code and bring your crew in.' : host ? 'Your crew is here. Ready when you are.' : 'You are in. The host will deal the first hand.';
+    $('readyHint').textContent = room.players.length < 2 ? 'One more player is needed.' : host ? 'Start whenever you’re ready.' : 'Waiting for the host to start.';
+    $('lobbyStageMessage').textContent = room.players.length < 2 ? 'Invite a friend to get the game going.' : host ? 'Your table is set.' : 'You’re in. Waiting on the host.';
     $('startGame').disabled = busy || !host || room.players.length < 2;
     $('nextHandRow').hidden = !ended;
     $('resultMessage').textContent = hand && hand.message || 'Hand complete.';
@@ -200,29 +202,25 @@
       $('lobbyPlayerList').innerHTML = lobbyRosterMarkup;
       lastLobbyRosterMarkup = lobbyRosterMarkup;
     }
-
-    const capacity = Number(room.settings.maxPlayers) || 6;
-    const seated = new Map(room.players.map((player) => [Number(player.seat), player]));
-    const seatMarkup = Array.from({ length: capacity }, (_, seat) => {
-      const player = seated.get(seat);
-      if (!player) return '<article class="lobby-seat-card open" data-seat="' + seat + '"><span class="lobby-seat-avatar">+</span><span class="lobby-seat-info"><strong>Open seat</strong><small>Invite a friend</small></span><span class="lobby-seat-badge">OPEN</span></article>';
-      const presence = player.online ? 'Here now' : 'Reconnecting';
-      return '<article class="lobby-seat-card occupied tone-' + (seat % 5) + '" data-seat="' + seat + '"><span class="lobby-seat-avatar">' + safeText((player.name || '?').slice(0, 1).toUpperCase()) + '</span><span class="lobby-seat-info"><strong>' + safeText(player.name) + (player.you ? ' <em>YOU</em>' : '') + '</strong><small>' + (player.host ? 'Host · ' : '') + presence + '</small></span><span class="lobby-seat-badge' + (player.online ? ' online' : '') + '">' + (player.host ? 'HOST' : player.online ? 'HERE' : 'AWAY') + '</span></article>';
-    }).join('');
-    if (seatMarkup !== lastLobbySeatsMarkup) {
-      $('lobbySeatGrid').innerHTML = seatMarkup;
-      lastLobbySeatsMarkup = seatMarkup;
-    }
+    const openSeats = Math.max(0, Number(room.settings.maxPlayers) - room.players.length);
+    $('lobbyOpenSeats').innerHTML = openSeats
+      ? '<span class="open-seat-plus">+</span><span>' + openSeats + ' open ' + (openSeats === 1 ? 'seat' : 'seats') + '</span>'
+      : '<span class="open-seat-plus full">✓</span><span>Table is full</span>';
   }
 
   function renderSeats(hand) {
+    const seatCount = Math.max(2, Number(room.settings.maxPlayers) || 6);
     $('seatLayer').innerHTML = room.players.map((player) => {
       const currentBet = Number(player.streetBet || 0);
       const status = player.folded ? 'Folded' : player.allIn ? 'All in' : currentBet ? 'Bet <span class="bet-amount">' + currentBet.toLocaleString() + '</span>' : player.online ? 'Ready' : 'Away';
       const reveal = (player.cards || []).length > 0 && (player.you || hand && hand.showdownCards && hand.showdownCards.includes(player.id));
       const cards = hand && room.phase !== 'waiting'
         ? '<span class="seat-mini-cards">' + (reveal ? player.cards.map((card) => cardMarkup(card)).join('') : cardMarkup(null, true) + cardMarkup(null, true)) + '</span>' : '';
-      return '<article class="player-seat' + (player.you ? ' me' : '') + (player.turn ? ' turn' : '') + (player.folded ? ' folded' : '') + '" data-seat="' + player.seat + '">' +
+      const angle = -Math.PI / 2 + Number(player.seat) * Math.PI * 2 / seatCount;
+      const left = (50 + Math.cos(angle) * 37).toFixed(2);
+      const top = (50 + Math.sin(angle) * 39).toFixed(2);
+      const position = ' style="left:' + left + '%;top:' + top + '%;transform:translate(-50%,-50%)"';
+      return '<article class="player-seat' + (player.you ? ' me' : '') + (player.turn ? ' turn' : '') + (player.folded ? ' folded' : '') + '" data-seat="' + player.seat + '"' + position + '>' +
         '<span class="seat-avatar tone-' + (Number(player.seat) % 5) + '">' + safeText((player.name || '?').slice(0, 1).toUpperCase()) + (player.dealer ? '<i class="dealer-badge">D</i>' : '') + '</span>' +
         '<span class="seat-info"><span class="seat-name">' + safeText(player.name) + (player.you ? '<small class="you-tag">YOU</small>' : '') + '</span>' +
         '<span class="seat-stack">' + Number(player.stack || 0).toLocaleString() + ' chips</span><span class="seat-state">' + status + '</span>' + cards + '</span></article>';
@@ -287,10 +285,12 @@
   });
   $('startGame').addEventListener('click', () => act('start'));
   $('nextHand').addEventListener('click', () => act('next-hand'));
+  $('lobbySeatLimit').addEventListener('change', (event) => {
+    act('set-seats', { maxPlayers: Number(event.currentTarget.value) });
+  });
   $('copyCode').addEventListener('click', async () => {
     if (!room) return;
-    const invite = location.origin + location.pathname + '?room=' + encodeURIComponent(room.code);
-    try { await navigator.clipboard.writeText(room.code + ' · ' + invite); notify('Invite code and link copied.'); }
+    try { await navigator.clipboard.writeText(room.code); notify('Invite code copied.'); }
     catch { notify('Your table code is ' + room.code); }
   });
 
