@@ -176,8 +176,48 @@ function rewriteHostedGameUrl(value){
     return url.href;
   }catch(error){return value}
 }
-const dynamicGameCdnBridge=`<script id="gmes-cdn-rewriter">(function(rewrite,assetOrigin){
+function isGameAdRequest(value,base){
+  try{
+    var raw=value instanceof URL?value.href:typeof Request!=='undefined'&&value instanceof Request?value.url:String(value||''),url=new URL(raw,base||location.href),host=url.hostname.toLowerCase(),path=url.pathname;
+    if(/(?:^|\.)(?:doubleclick\.net|googleadservices\.com|googlesyndication\.com|googletagservices\.com|googletagmanager\.com|adnxs\.com|adsrvr\.org|adform\.net|criteo\.com|rubiconproject\.com|pubmatic\.com|openx\.net|taboola\.com|outbrain\.com|cpmstar\.com|adinplay\.com|r9x\.in|amazon-adsystem\.com|imasdk\.googleapis\.com|adcolony\.com|applovin\.com|applvn\.com|unityads\.unity3d\.com|unityads\.unity\.com|inmobi\.com|smaato\.net|vungle\.com|chartboost\.com|supersonicads\.com|liftoff\.io|mintegral\.com|game-cdn\.poki\.comsa)$/i.test(host))return true;
+    if(/(?:^|\/)(?:ads?|advertisements?|advertising|adserver|adservice|adnetwork|adprovider|adloader|admanager|adslot|adunit|prebid|interstitial|preroll|midroll|banner-ads?|adsbygoogle|sponsored?)(?:\/|[._-]|$)/i.test(path))return true;
+    var query=url.searchParams;for(var key of query.keys())if(/^(?:ad|ads|adid|adslot|adunit|ad_type|adtype|prebid)$/i.test(key))return true;
+    return false;
+  }catch(error){return false}
+}
+function installGameAdBlocker(isAdUrl){
+  if(window.__gmesAdBlockerInstalled)return;
+  window.__gmesAdBlockerInstalled=true;
+  var style=document.createElement('style');style.id='gmes-adblock-style';style.textContent='#sidebarad1,#sidebarad2,.sidebar-close,.adsbygoogle,[data-ad],[data-ad-client],[data-ad-slot],[data-ad-unit],[data-google-query-id],[role="advertisement"],[aria-label*="advertisement" i],[id^="google_ads"],[id^="div-gpt-ad"],[id*="advert" i],[class*="advert" i],[id*="ad-container" i],[class*="ad-container" i],[id*="banner-ad" i],[class*="banner-ad" i],[id~="ad" i],[class~="ad" i]{display:none!important;visibility:hidden!important;pointer-events:none!important;max-width:0!important;max-height:0!important;overflow:hidden!important}';
+  (document.head||document.documentElement).appendChild(style);
+  var blockedMarker=/(?:^|[\s_-])(?:ads?|advert(?:isement|ising)?|sponsor(?:ed)?|ad[-_ ]?(?:container|slot|banner|wrapper|unit)|banner[-_ ]?ad)(?:$|[\s_-])/i;
+  function resourceUrl(node){if(!node||node.nodeType!==1)return'';var tag=node.tagName,attrs=tag==='LINK'?['href']:tag==='OBJECT'?['data']:['src','poster'];for(var i=0;i<attrs.length;i++){var value=node.getAttribute(attrs[i]);if(value)return value}return''}
+  function isAdElement(node){
+    if(!node||node.nodeType!==1)return false;
+    var tag=node.tagName||'',id=node.id||'',classes=typeof node.className==='string'?node.className:node.getAttribute('class')||'';
+    if(node.hasAttribute('data-ad')||node.hasAttribute('data-ad-client')||node.hasAttribute('data-ad-slot')||node.hasAttribute('data-ad-unit')||node.hasAttribute('data-google-query-id')||node.getAttribute('role')==='advertisement'||/advertisement/i.test(node.getAttribute('aria-label')||''))return true;
+    if(/adsbygoogle|google_ads|div-gpt-ad/i.test(id+' '+classes)||blockedMarker.test(id+' '+classes))return true;
+    var url=resourceUrl(node);return !!(url&&isAdUrl(url,document.baseURI)&&(tag==='IFRAME'||tag==='SCRIPT'||tag==='LINK'||tag==='IMG'||tag==='INS'||tag==='OBJECT'||tag==='EMBED'||tag==='VIDEO'||tag==='AUDIO'));
+  }
+  function removeIfAd(node){if(!node||node.nodeType!==1)return;if(isAdElement(node)){node.remove();return}if(node.querySelectorAll)Array.prototype.forEach.call(node.querySelectorAll('*'),function(child){if(child.parentNode&&isAdElement(child))child.remove()})}
+  var nativeSetAttribute=Element.prototype.setAttribute;
+  Element.prototype.setAttribute=function(name,value){
+    var attr=String(name).toLowerCase(),tag=this.tagName||'',isResource=attr==='src'||attr==='poster'||attr==='data'&&tag==='OBJECT'||attr==='href'&&tag==='LINK';
+    if(isResource&&isAdUrl(value,document.baseURI)){this.removeAttribute(name);return}
+    return nativeSetAttribute.call(this,name,value);
+  };
+  [[window.HTMLScriptElement,'src'],[window.HTMLLinkElement,'href'],[window.HTMLImageElement,'src'],[window.HTMLIFrameElement,'src'],[window.HTMLSourceElement,'src'],[window.HTMLMediaElement,'src'],[window.HTMLEmbedElement,'src'],[window.HTMLObjectElement,'data']].forEach(function(pair){var C=pair[0];if(!C)return;var descriptor=Object.getOwnPropertyDescriptor(C.prototype,pair[1]);if(!descriptor||!descriptor.set)return;try{Object.defineProperty(C.prototype,pair[1],{configurable:descriptor.configurable,enumerable:descriptor.enumerable,get:descriptor.get,set:function(value){if(isAdUrl(value,document.baseURI)){this.removeAttribute(pair[1]);return}return descriptor.set.call(this,value)}})}catch(error){}});
+  var originalFetch=window.fetch;
+  if(originalFetch)window.fetch=function(input){if(isAdUrl(input,document.baseURI))return Promise.resolve(new Response('{}',{status:200,headers:{'Content-Type':'application/json','X-GMES-Ad-Blocked':'1'}}));return originalFetch.apply(this,arguments)};
+  if(window.XMLHttpRequest){var open=XMLHttpRequest.prototype.open,send=XMLHttpRequest.prototype.send;XMLHttpRequest.prototype.open=function(method,url){this.__gmesAdBlocked=isAdUrl(url,document.baseURI);return open.apply(this,arguments)};XMLHttpRequest.prototype.send=function(){if(this.__gmesAdBlocked){try{this.abort()}catch(error){}return}return send.apply(this,arguments)}}
+  if(navigator.sendBeacon){var beacon=navigator.sendBeacon.bind(navigator);try{navigator.sendBeacon=function(url){return isAdUrl(url,document.baseURI)?true:beacon.apply(navigator,arguments)}}catch(error){}}
+  if(window.open){var openWindow=window.open;window.open=function(url){if(isAdUrl(url,document.baseURI))return null;return openWindow.apply(this,arguments)}}
+  document.addEventListener('click',function(event){var link=event.target&&event.target.closest&&event.target.closest('a[href],area[href]');if(link&&isAdUrl(link.href,document.baseURI)){event.preventDefault();event.stopImmediatePropagation();removeIfAd(link)}},true);
+  var root=document.documentElement;if(root){removeIfAd(root);new MutationObserver(function(records){records.forEach(function(record){if(record.type==='attributes')removeIfAd(record.target);else Array.prototype.forEach.call(record.addedNodes,removeIfAd)})}).observe(root,{subtree:true,childList:true,attributes:true,attributeFilter:['src','href','data','poster','class','id','style']})}
+}
+const dynamicGameCdnBridge=`<script id="gmes-cdn-rewriter">(function(rewrite,assetOrigin,installAdBlocker,isAdUrl){
   window.__gmesGameAssetOrigin=assetOrigin;
+  installAdBlocker(isAdUrl);
   function isEmptyResourceSource(element,name,value){var attribute=String(name).toLowerCase(),tag=element&&element.tagName,empty=String(value==null?"":value).trim()==="";return empty&&((attribute==="src"&&/^(?:IMG|SCRIPT|IFRAME|SOURCE|AUDIO|VIDEO|TRACK|EMBED)$/.test(tag||""))||(attribute==="href"&&tag==="LINK"))}
   var setAttribute=Element.prototype.setAttribute;
   Element.prototype.setAttribute=function(name,value){if(/^(?:src|href|poster|action|formaction)$/i.test(String(name))){if(isEmptyResourceSource(this,name,value)){this.removeAttribute(name);return}value=rewrite(value)}return setAttribute.call(this,name,value)};
@@ -187,8 +227,8 @@ const dynamicGameCdnBridge=`<script id="gmes-cdn-rewriter">(function(rewrite,ass
   if(window.XMLHttpRequest){var open=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(method,url){var args=Array.prototype.slice.call(arguments);if(args.length>1)args[1]=rewriteRequestUrl(url);return open.apply(this,args)}}
   if(window.open){var popup=window.open;window.open=function(url){var args=Array.prototype.slice.call(arguments);if(args.length)args[0]=rewrite(url);return popup.apply(this,args)}}
   ["Worker","SharedWorker"].forEach(function(name){var Original=window[name];if(typeof Original!=="function")return;function Wrapped(){var args=Array.prototype.slice.call(arguments);if(args.length){var source;try{source=new URL(rewrite(args[0]),document.baseURI)}catch(error){}if(name==="Worker"&&source&&source.protocol==="https:"&&source.hostname==="raw.esm.sh"&&source.origin!==(window.__gmesGameAssetOrigin||location.origin)){var moduleWorker=!!(args[1]&&args[1].type==="module"),bootstrap;if(moduleWorker){bootstrap='var __gmesQueue=[],__gmesReady=false;self.addEventListener("message",function(event){if(!__gmesReady){__gmesQueue.push(event.data);event.stopImmediatePropagation()}},true);import('+JSON.stringify(source.href)+').then(function(){__gmesReady=true;__gmesQueue.forEach(function(data){self.dispatchEvent(new MessageEvent("message",{data:data}))});self.postMessage({__gmesWorkerReady:true})}).catch(function(error){self.postMessage({__gmesWorkerError:String(error&&error.message||error)})})'}else{bootstrap='var __gmesBase='+JSON.stringify(new URL(".",source).href)+';var __gmesImportScripts=self.importScripts.bind(self);self.importScripts=function(){__gmesImportScripts.apply(self,Array.prototype.map.call(arguments,function(value){try{return new URL(String(value).indexOf("file:///")===0?String(value).slice(8):value,__gmesBase).href}catch(error){return value}}))};try{__gmesImportScripts.call(self,'+JSON.stringify(source.href)+');self.postMessage({__gmesWorkerReady:true})}catch(error){self.postMessage({__gmesWorkerError:String(error&&error.message||error)})}'}var blobUrl=URL.createObjectURL(new Blob([bootstrap],{type:"text/javascript"}));args[0]=blobUrl;var worker=Reflect.construct(Original,args,Original);var cleanup=function(event){if(event.data&&event.data.__gmesWorkerReady){worker.removeEventListener("message",cleanup,true);URL.revokeObjectURL(blobUrl);event.stopImmediatePropagation()}else if(event.data&&event.data.__gmesWorkerError){console.error("[gmes-worker]",event.data.__gmesWorkerError);event.stopImmediatePropagation()}};worker.addEventListener("message",cleanup,true);return worker}args[0]=source?source.href:rewrite(args[0])}return Reflect.construct(Original,args,Original)}Wrapped.prototype=Original.prototype;try{Object.setPrototypeOf(Wrapped,Original)}catch(error){}window[name]=Wrapped});
-})(${rewriteHostedGameUrl.toString()},${JSON.stringify(location.origin)});<\/script>`;
-function gameCompatibilityHtml(html,sourceUrl){
+})(${rewriteHostedGameUrl.toString()},${JSON.stringify(location.origin)},${installGameAdBlocker.toString()},${isGameAdRequest.toString()});<\/script>`;
+function gameCompatibilityHtml(html,sourceUrl,game){
   html=String(html).replace(/ant9012\/emu-updated@master/gi,'ant9012/emu-updated@main');
   html=html.replace(/\bwindow\s*\.\s*parent\s*\.\s*maeExportApis_\s*\(\s*\)\s*;?/g,'void 0;');
   html=html.replace(/<script\b(?=[^>]*\bsrc\s*=\s*(["'])\s*\1)[^>]*>\s*<\/script\s*>/gi,'');
@@ -358,7 +398,7 @@ function gameCompatibilityHtml(html,sourceUrl){
   if(gameFile==='537.html')html=html.replace(/<link\b(?=[^>]*\bhref\s*=\s*(["'])[^"']*(?:appmanifest\.json|icons\/icon-(?:128|256)\.png)\1)[^>]*>\s*/gi,'');
   if(gameFile==='501.html')html=html.replace(/<link\b(?=[^>]*\bhref\s*=\s*(["'])TemplateData\/(?:favicon\.ico|style\.css)\1)[^>]*>\s*/gi,'');
   if(gameFile==='294.html')html=html.replace(/<script\b(?=[^>]*\bsrc\s*=\s*["']?(?:\.\/)?cordova\.js["']?)[^>]*>\s*<\/script\s*>/i,'');
-  if(gameFile==='66.html'){html=html.replace('https://cdn.jsdelivr.net/gh/bubbls/ruffle@1520d90d7b2994737acd8f7a633d018f63c22ca7/main.js','https://64345986-62434566.preview.editmysite.com/uploads/9/9/0/8/139890129/custom_themes/104868751615748392/files/scripts/main.js').replace(/<head\b[^>]*>/i,function(head){return head+'<base href="https://64345986-62434566.preview.editmysite.com/uploads/9/9/0/8/139890129/custom_themes/104868751615748392/files/">'});var basketSdkProbe='<script id="gmes-basket-random-sdk-probe">(function(){var fetcher=window.fetch;if(!fetcher)return;window.fetch=function(input,options){var url="";try{url=typeof input==="string"?new URL(input,document.baseURI).href:input&&input.url||""}catch(error){}if(url==="https://64345986-62434566.preview.editmysite.com/uploads/9/9/0/8/139890129/custom_themes/104868751615748392/files/")return Promise.resolve(new Response(null,{status:204,headers:{"Content-Type":"text/plain"}}));return fetcher.call(this,input,options)}})();<\/script>';html=html.replace(/<head\b[^>]*>/i,function(head){return head+basketSdkProbe})}
+  if((gameFile==='66.html'||String(game&&game.id)==='66')&&html.indexOf('https://cdn.jsdelivr.net/gh/bubbls/ruffle@1520d90d7b2994737acd8f7a633d018f63c22ca7/main.js')!==-1){html=html.replace('https://cdn.jsdelivr.net/gh/bubbls/ruffle@1520d90d7b2994737acd8f7a633d018f63c22ca7/main.js','https://64345986-62434566.preview.editmysite.com/uploads/9/9/0/8/139890129/custom_themes/104868751615748392/files/scripts/main.js').replace(/<head\b[^>]*>/i,function(head){return head+'<base href="https://64345986-62434566.preview.editmysite.com/uploads/9/9/0/8/139890129/custom_themes/104868751615748392/files/">'});var basketSdkProbe='<script id="gmes-basket-random-sdk-probe">(function(){var fetcher=window.fetch;if(!fetcher)return;window.fetch=function(input,options){var url="";try{url=typeof input==="string"?new URL(input,document.baseURI).href:input&&input.url||""}catch(error){}if(url==="https://64345986-62434566.preview.editmysite.com/uploads/9/9/0/8/139890129/custom_themes/104868751615748392/files/")return Promise.resolve(new Response(null,{status:204,headers:{"Content-Type":"text/plain"}}));return fetcher.call(this,input,options)}})();<\/script>';html=html.replace(/<head\b[^>]*>/i,function(head){return head+basketSdkProbe})}
   if(gameFile==='3-f.html'){
     var ovo3Assets='https://raw.esm.sh/gh/genizy/ovo-3-dimension@main/';
     html=html.replace(/https:\/\/(?:cdn\.jsdelivr\.net|raw\.esm\.sh)\/gh\/genizy\/ovo-3-dimension@[^/]+\/offlineClient[.]js/gi,ovo3Assets+'offlineClient.js');
@@ -439,7 +479,7 @@ function gameCompatibilityHtml(html,sourceUrl){
       if(/^(?:(?:https?:)?\/\/)?(?:cdn\.jsdelivr\.net|rawcdn\.githack\.com)\/js\/(?:main|all|lib)\.js(?:[?#]|$)/i.test(externalScript[1]))return '';
       try{if(/^https:\/\/(?:cdn\.jsdelivr\.net|rawcdn\.githack\.com)\/js\/(?:main|all|lib)\.js(?:[?#]|$)/i.test(new URL(externalScript[1],resourceBaseUrl).href))return ''}catch(error){}
     }
-    if((externalScript&&/(?:googletagmanager\.com|pagead2\.googlesyndication\.com|cdn\.r9x\.in|static\.cloudflareinsights\.com|game-cdn\.poki\.comsa|api\.adinplay\.com|cdn\.cpmstar\.com|fundingchoicesmessages\.google\.com|s0\.2mdn\.net\/instream\/video)\//i.test(externalScript[1]))||/\badsbygoogle\s*=/.test(script))return '';
+    if((externalScript&&(isGameAdRequest(externalScript[1],resourceBaseUrl)||/static\.cloudflareinsights\.com\//i.test(externalScript[1])))||/\badsbygoogle\s*=/.test(script))return '';
     if(/\bsrc\s*=\s*["'](?:[^"']*\/)?register-?sw\.js(?:\?[^"']*)?["']/i.test(script))return '';
     if(gameFile==='6-f.html')script=script.replace(/window\.addEventListener\("load", function \(\) \{\s*if \("serviceWorker" in navigator\) \{\s*navigator\.serviceWorker\.register\("[^"]*"\);\s*\}\s*\}\);/g,'');
     return script.replace(/\bstreamingAssetsUrl\s*:\s*(["'])([^"'\r\n]*)\1/g,function(all,quote,path){return 'streamingAssetsUrl: new URL('+quote+path+quote+',document.baseURI).href'});
@@ -553,7 +593,7 @@ function installDrawHillBlobWorkerFetchShim(baseUrl){
   window.Worker=Wrapped;
 }
 function rewrittenGameHtml(html,sourceUrl,game){
-  html=rewriteMotoX3m3CorsShim(rewriteMotoX3mAssetUrls(normalizeGameMetadata(gameCompatibilityHtml(String(html),sourceUrl))),sourceUrl);
+  html=rewriteMotoX3m3CorsShim(rewriteMotoX3mAssetUrls(normalizeGameMetadata(gameCompatibilityHtml(String(html),sourceUrl,game))),sourceUrl);
   if(String(game&&game.id)==='430')html=html.replace(/<script\b(?=[^>]*\bsrc\s*=\s*([\"'])\/js\/main\.js(?:[?#][^\"']*)?\1)[^>]*>\s*<\/script\s*>/gi,'');
   if(String(game&&game.id)==='347'){var spiderDollStylesheetShim='<script>(function(){var proto=window.CSSStyleSheet&&CSSStyleSheet.prototype;while(proto&&!Object.getOwnPropertyDescriptor(proto,"rules"))proto=Object.getPrototypeOf(proto);var descriptor=proto&&Object.getOwnPropertyDescriptor(proto,"rules");if(!descriptor||typeof descriptor.get!=="function"||!descriptor.configurable)return;try{Object.defineProperty(proto,"rules",{configurable:true,enumerable:descriptor.enumerable,get:function(){try{return descriptor.get.call(this)}catch(error){return[]}},set:descriptor.set?function(value){return descriptor.set.call(this,value)}:undefined})}catch(error){}})();<\/script>';html=html.replace(/<head\b[^>]*>/i,function(head){return head+spiderDollStylesheetShim});html=html.replace('.then(([wasmUrl, dataUrl]) => {','.then(([dataUrl, wasmUrl]) => {');html=html.replace('dataUrl:"Build.data"','dataUrl:dataUrl');html=html.replace('codeUrl:"Build.wasm"','codeUrl:wasmUrl')}
   if(String(game&&game.id)==='117')html=html.replace(/https:\/\/(?:cdn[.]jsdelivr[.]net|raw[.]esm[.]sh)\/gh\/genizy\/cg-rip@latest\/space-waves\//gi,'https://raw.esm.sh/gh/bubblfan/cg-rip@main/space-waves/');
