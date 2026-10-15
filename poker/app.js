@@ -92,7 +92,11 @@
   async function enterRoom(result) {
     session = { code: result.room.code, token: result.token };
     room = result.room;
-    saveSession(); switchToRoom(); renderRoom(); beginPolling();
+    saveSession();
+    setConnectionState(true);
+    switchToRoom();
+    renderRoom();
+    beginPolling();
   }
   async function submitForm(form, endpoint, bodyBuilder) {
     if (busy) return;
@@ -320,7 +324,9 @@
     setConnectionState(false);
     try {
       const data = await request('/room/' + encodeURIComponent(session.code) + '?token=' + encodeURIComponent(session.token) + '&since=-1&wait=0');
-      receiveRoom(data.room); beginPolling();
+      receiveRoom(data.room);
+      setConnectionState(true);
+      beginPolling();
     } catch {
       session = null; saveSession(); switchHome();
     }

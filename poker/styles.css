@@ -751,3 +751,10 @@ body {
 .fine-print { color: #e1e7f7; font-size: 9px; font-weight: 600; }
 .home-footer { color: #e1e7f7; font-size: 9px; }
 .lobby-control-heading, .side-card-heading, .table-toolbar { font-size: 9px; }
+.entry-card .field-label { color: #f2f4ff; font-size: 10px; letter-spacing: .08em; }
+.entry-card input { font-size: 14px; }
+.entry-card input::placeholder { color: #d0d8eb; font-size: 13px; }
+.entry-card select, .setting-row select { font-size: 13px; }
+.lobby-stage-heading { font-size: 10px; }
+.lobby-stage-heading > strong, .lobby-live { font-size: 10px; }
+.lobby-control-heading, .side-card-heading, .table-toolbar { font-size: 10px; }
