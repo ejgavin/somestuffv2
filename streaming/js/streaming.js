@@ -554,7 +554,7 @@ function aetherUrl(item, seasonId, episodeId) {
   const route = item.media_type === "tv"
     ? "/media/tmdb-tv-" + encodeURIComponent(item.id) + "/" + encodeURIComponent(seasonId) + "/" + encodeURIComponent(episodeId)
     : "/media/tmdb-movie-" + encodeURIComponent(item.id);
-  const target = new URL(route, "https://aether.ist");
+  const target = new URL(route, "https://beta.cinecat.eu");
   const encodedTarget = "b64." + encodeBase64Url(target.href);
   return NEXUS_EMBED + "?restrict=" + encodeURIComponent(encodedTarget) + "&restrict_label=url&codec=nx1#" + encodedTarget;
 }
