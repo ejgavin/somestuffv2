@@ -758,3 +758,102 @@ body {
 .lobby-stage-heading { font-size: 10px; }
 .lobby-stage-heading > strong, .lobby-live { font-size: 10px; }
 .lobby-control-heading, .side-card-heading, .table-toolbar { font-size: 10px; }
+
+/* In an active hand, use the viewport as the game frame instead of stacking
+   the table, controls, and roster into a scrolling document. */
+body.in-game {
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+}
+body.in-game .app-shell {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+body.in-game .topbar { flex: 0 0 58px; min-height: 58px; }
+body.in-game .room-screen {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 8px 0 10px;
+}
+body.in-game .room-heading {
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 8px;
+}
+body.in-game .back-link { display: none; }
+body.in-game .room-heading h1 { margin: 2px 0; font-size: 27px; }
+body.in-game .room-heading p { font-size: 10px; }
+body.in-game .room-heading .eyebrow { font-size: 8px; }
+body.in-game .invite-box { flex: 0 0 auto; gap: 10px; padding: 6px 9px; }
+body.in-game .invite-box .field-label { margin-bottom: 2px; }
+body.in-game .invite-box strong { font-size: 15px; }
+body.in-game #roomLayout:not([hidden]) {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  grid-template-columns: minmax(0, 1fr) 210px;
+  gap: 10px;
+}
+body.in-game .table-panel {
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+body.in-game .table-toolbar { flex: 0 0 32px; min-height: 32px; padding: 0 11px; }
+body.in-game .felt-wrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  padding: 8px 5%;
+}
+body.in-game .felt-rim { inset: 4px 2%; }
+body.in-game .felt-table { width: 100%; height: 100%; min-height: 0; aspect-ratio: auto; }
+body.in-game .seat-layer { inset: -10px -14px; }
+body.in-game .player-area { flex: 0 0 76px; min-height: 0; }
+body.in-game .action-area { flex: 0 0 auto; padding: 8px 12px; }
+body.in-game .action-status { margin-bottom: 6px; }
+body.in-game .action-controls > button { height: 36px; }
+body.in-game .side-panel { min-height: 0; overflow: hidden; grid-template-rows: minmax(0, 1fr) auto; gap: 8px; }
+body.in-game .roster-card { min-height: 0; overflow: hidden; padding: 10px; }
+body.in-game .player-list { max-height: none; overflow: hidden; margin-top: 5px; }
+body.in-game .roster-row { min-height: 29px; }
+body.in-game .hand-card { display: none; }
+body.in-game .table-settings { margin-top: 7px; }
+
+@media (max-width: 720px) {
+  body.in-game .room-heading { flex-direction: row; align-items: center; gap: 8px; }
+  body.in-game .room-heading > div { min-width: 0; flex: 1; }
+  body.in-game .back-link { display: block; margin: 0 0 3px; font-size: 10px; }
+  body.in-game .room-heading .eyebrow,
+  body.in-game .room-heading p { display: none; }
+  body.in-game .room-heading h1 { max-width: 43vw; overflow: hidden; font-size: 22px; text-overflow: ellipsis; white-space: nowrap; }
+  body.in-game .invite-box { gap: 6px; padding: 5px 6px; }
+  body.in-game .invite-box .field-label { font-size: 7px; }
+  body.in-game .invite-box strong { font-size: 12px; }
+  body.in-game .copy-button { padding: 6px 7px; font-size: 9px; }
+  body.in-game #roomLayout:not([hidden]) { grid-template-columns: minmax(0, 1fr); }
+  body.in-game .side-panel { display: none; }
+  body.in-game .felt-wrap { padding: 5px 16px; }
+  body.in-game .felt-rim { inset: 3px 2%; border-width: 3px; }
+  body.in-game .player-area { flex-basis: 68px; }
+  body.in-game .private-cards .poker-card { width: 45px; height: 62px; }
+  body.in-game .action-area { padding: 7px 10px; }
+  body.in-game .action-controls { gap: 5px; }
+}
+@media (max-width: 390px) {
+  body.in-game .app-shell { width: calc(100% - 16px); }
+  body.in-game .room-heading h1 { font-size: 19px; }
+  body.in-game .invite-box strong { font-size: 11px; }
+  body.in-game .felt-wrap { padding-right: 10px; padding-left: 10px; }
+  body.in-game .action-controls > button { font-size: 9px; }
+}

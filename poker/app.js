@@ -48,6 +48,7 @@
   }
   function switchHome() {
     roomScreen.hidden = true; home.hidden = false; room = null;
+    document.body.classList.remove('in-game');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
   function setConnectionState(connected) {
@@ -144,6 +145,7 @@
     const host = Boolean(me && me.host);
     preGameLobby.hidden = !inLobby;
     roomLayout.hidden = inLobby;
+    document.body.classList.toggle('in-game', !inLobby);
     $('roomCode').textContent = room.code;
     $('roomTitle').textContent = room.name || 'Some Stuff Poker';
     $('roomStatusLabel').textContent = inLobby ? 'PRIVATE TABLE' : 'HAND ' + (hand ? hand.number : 1);
@@ -299,6 +301,7 @@
   });
 
   async function leaveRoom() {
+    if (!window.confirm('Leave this table and return to the poker lobby?')) return;
     if (session) {
       const old = session;
       session = null;
