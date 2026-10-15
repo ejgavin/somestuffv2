@@ -300,8 +300,7 @@
     catch { notify('Your table code is ' + room.code); }
   });
 
-  async function leaveRoom() {
-    if (!window.confirm('Leave this table and return to the poker lobby?')) return;
+  async function completeLeaveRoom() {
     if (session) {
       const old = session;
       session = null;
@@ -312,6 +311,15 @@
     }
     switchHome();
   }
+  function leaveRoom() {
+    if (!session) { switchHome(); return; }
+    $('leaveDialog').showModal();
+  }
+  $('stayAtTable').addEventListener('click', () => $('leaveDialog').close());
+  $('confirmLeave').addEventListener('click', () => {
+    $('leaveDialog').close();
+    completeLeaveRoom();
+  });
   $('leaveRoom').addEventListener('click', leaveRoom);
   $('backHome').addEventListener('click', leaveRoom);
   function openRules() { $('rulesDialog').showModal(); }
