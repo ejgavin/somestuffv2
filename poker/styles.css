@@ -865,3 +865,86 @@ body.in-game .table-settings { margin-top: 7px; }
   body.in-game .felt-wrap { padding-right: 10px; padding-left: 10px; }
   body.in-game .action-controls > button { font-size: 9px; }
 }
+
+/* Blackjack table mode */
+.mode-field { display: block; margin-top: 14px; }
+.mode-field select { max-width: 100%; }
+.blackjack-layout { grid-template-columns: minmax(0,1fr) 225px; align-items: stretch; }
+.blackjack-panel { min-height: 560px; }
+.blackjack-felt {
+  flex: 1; min-height: 430px; display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+  gap: 12px; margin: 0 13px 12px; padding: 20px 16px 14px; overflow: auto;
+  border: 3px solid #61b37d; border-radius: 28px; color: #fffdf5;
+  background: radial-gradient(ellipse at 50% 42%, #33916a, #1e704f 58%, #15523e 100%);
+  box-shadow: inset 0 0 0 7px rgba(255,255,255,.08), inset 0 -18px 38px rgba(0,0,0,.18), 0 5px 0 #14523a;
+}
+.blackjack-zone { display: grid; justify-items: center; gap: 8px; min-height: 115px; }
+.blackjack-zone-title { display: flex; align-items: center; gap: 9px; color: #dcf2dd; font: 700 9px var(--mono); letter-spacing: .14em; }
+.blackjack-zone-title strong { min-width: 25px; color: #fff; font-size: 13px; letter-spacing: 0; }
+.blackjack-cards { min-height: 77px; display: flex; justify-content: center; align-items: center; gap: 7px; }
+.blackjack-cards .poker-card { width: 50px; height: 71px; }
+.blackjack-cards .poker-card.back { background: repeating-linear-gradient(45deg,#d95a68 0 5px,#f17b67 5px 10px); }
+.blackjack-divider { width: min(78%, 560px); display: flex; align-items: center; gap: 12px; color: rgba(239,255,240,.65); font: 8px var(--mono); letter-spacing: .18em; }
+.blackjack-divider::before, .blackjack-divider::after { height: 1px; flex: 1; background: rgba(239,255,240,.25); content: ""; }
+.blackjack-hands { width: 100%; display: grid; grid-template-columns: repeat(auto-fit,minmax(158px,1fr)); gap: 9px; }
+.blackjack-hand { min-width: 0; padding: 10px; border: 1px solid rgba(255,255,255,.22); border-radius: 10px; background: rgba(10,37,28,.62); box-shadow: 0 5px 13px rgba(0,0,0,.12); }
+.blackjack-hand.you { border-color: #ffd56a; box-shadow: 0 0 0 2px rgba(255,213,106,.35), 0 5px 13px rgba(0,0,0,.12); }
+.blackjack-hand.active { border-color: #a5f08d; box-shadow: 0 0 0 2px rgba(165,240,141,.35), 0 5px 13px rgba(0,0,0,.12); }
+.blackjack-hand-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.blackjack-hand-name { overflow: hidden; color: #fff; font-size: 10px; font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
+.blackjack-hand-status { flex: 0 0 auto; color: #d8efcf; font: 700 7px var(--mono); letter-spacing: .07em; }
+.blackjack-hand-status.bust, .blackjack-hand-status.lost { color: #ffaaa2; }
+.blackjack-hand-status.won, .blackjack-hand-status.blackjack { color: #ffe082; }
+.blackjack-hand-status.push { color: #c9d7ff; }
+.blackjack-hand-cards { min-height: 53px; display: flex; align-items: center; gap: 3px; margin-top: 8px; }
+.blackjack-hand-cards .poker-card { width: 34px; height: 48px; padding: 4px; border-radius: 4px; }
+.blackjack-hand-cards .poker-card .rank { font-size: 11px; }
+.blackjack-hand-cards .poker-card .suit { font-size: 17px; }
+.blackjack-no-cards { color: #d5e5d3; font-size: 8px; }
+.blackjack-hand-meta { display: flex; justify-content: space-between; gap: 8px; margin-top: 6px; color: #d7ead6; font: 8px var(--mono); }
+.blackjack-hand-meta strong { color: #ffe082; }
+.blackjack-message { max-width: 100%; margin: 0; color: #edfaeb; font-size: 10px; line-height: 1.45; text-align: center; }
+.blackjack-controls { padding: 10px 13px 13px; border-top: 1px solid var(--line); background: rgba(19,29,24,.73); }
+.blackjack-controls .action-status { margin-bottom: 8px; }
+.blackjack-action-buttons { display: grid; grid-template-columns: repeat(3,1fr); gap: 8px; }
+.blackjack-action-buttons button { min-height: 41px; border: 2px solid #263467; border-radius: 8px; cursor: pointer; font-size: 11px; font-weight: 800; }
+.blackjack-action-buttons button:disabled { opacity: .42; cursor: not-allowed; }
+.blackjack-action-buttons #blackjackHit { background: #e9e2d1; color: #202943; }
+.blackjack-action-buttons #blackjackStand { background: #f1bd50; color: #202943; }
+.blackjack-action-buttons #blackjackDouble { background: #557ff0; color: #fff; }
+.blackjack-action-buttons button:hover:not(:disabled) { filter: brightness(1.08); transform: translateY(-1px); }
+.blackjack-side-panel { grid-template-rows: minmax(0,1fr) auto auto; }
+.blackjack-side-panel .side-card-heading > span:last-child { color: #e5eafa; }
+
+@media (max-width: 720px) {
+  .mode-field { margin-top: 13px; }
+  .blackjack-layout { grid-template-columns: minmax(0,1fr); }
+  .blackjack-panel { min-height: 0; }
+  .blackjack-felt { min-height: 440px; gap: 10px; margin: 0 9px 10px; padding: 16px 10px 12px; border-radius: 22px; }
+  .blackjack-hands { grid-template-columns: repeat(auto-fit,minmax(135px,1fr)); gap: 7px; }
+  .blackjack-hand { padding: 8px; }
+  .blackjack-side-panel { display: none; }
+}
+@media (max-width: 390px) {
+  .blackjack-felt { min-height: 400px; padding: 13px 8px 10px; }
+  .blackjack-cards .poker-card { width: 43px; height: 62px; }
+  .blackjack-hands { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .blackjack-hand-name { font-size: 9px; }
+  .blackjack-hand-cards .poker-card { width: 29px; height: 42px; }
+  .blackjack-hand-cards .poker-card .suit { font-size: 14px; }
+  .blackjack-action-buttons { gap: 5px; }
+}
+body.in-game #blackjackLayout:not([hidden]) {
+  flex: 1; min-height: 0; overflow: hidden; grid-template-columns: minmax(0,1fr) 210px; gap: 10px;
+}
+body.in-game .blackjack-panel { height: 100%; min-height: 0; display: flex; flex-direction: column; }
+body.in-game .blackjack-felt { min-height: 0; overflow: auto; }
+body.in-game .blackjack-side-panel { min-height: 0; overflow: hidden; grid-template-rows: minmax(0,1fr) auto; gap: 8px; }
+body.in-game .blackjack-side-panel .roster-card { min-height: 0; overflow: hidden; }
+body.in-game .blackjack-side-panel .player-list { overflow: auto; }
+@media (max-width: 720px) {
+  body.in-game #blackjackLayout:not([hidden]) { grid-template-columns: minmax(0,1fr); }
+  body.in-game .blackjack-side-panel { display: none; }
+  body.in-game .blackjack-felt { min-height: 0; }
+  body.in-game .blackjack-hand-cards { margin-top: 5px; }
+}

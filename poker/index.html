@@ -4,11 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#1b2754">
-  <meta name="description" content="Some Stuff Poker — a private Texas Hold’em table for friends. Free play chips, no account needed.">
-  <title>Some Stuff Poker — Private Table</title>
-  <link rel="stylesheet" href="./styles.css">
+  <meta name="description" content="Some Stuff Poker — private Texas Hold’em and blackjack tables for friends, with invite codes and play chips.">
+  <title>Some Stuff Poker — Private Tables</title>
+  <link rel="stylesheet" href="./styles.css?v=blackjack-1">
   <script src="./config.js"></script>
-  <script defer src="./app.js"></script>
+  <script defer src="./app.js?v=blackjack-1"></script>
 </head>
 <body>
   <div class="grain" aria-hidden="true"></div>
@@ -46,12 +46,13 @@
         <form class="entry-card create-card" id="createForm">
           <div class="card-topline"><span class="step-number">01</span><span class="card-kicker">HOST</span><span class="card-arrow">↗</span></div>
           <h2>Create a room</h2>
-          <p>Choose a stack and blinds. We’ll make a code to share.</p>
+          <p id="createDescription">Choose your game and table settings. We’ll make a code to share.</p>
           <label class="field-label" for="hostName">YOUR NAME</label>
           <input id="hostName" name="name" maxlength="18" autocomplete="nickname" placeholder="What should we call you?" required>
+          <label class="mode-field"><span class="field-label">GAME</span><select id="createGameMode" name="gameMode"><option value="poker">Texas Hold’em</option><option value="blackjack">Blackjack</option></select></label>
           <div class="setting-row">
             <label><span class="field-label">STARTING STACK</span><select name="stack"><option value="1000">1,000 chips</option><option value="1500">1,500 chips</option><option value="2000">2,000 chips</option><option value="500">500 chips</option></select></label>
-            <label><span class="field-label">BLINDS</span><select name="blind"><option value="10">5 / 10</option><option value="20">10 / 20</option><option value="5">2 / 5</option></select></label>
+            <label><span class="field-label" id="createBetLabel">BLINDS</span><select id="createBet" name="blind"><option value="10">5 / 10</option><option value="20">10 / 20</option><option value="5">2 / 5</option></select></label>
             <label><span class="field-label">SEATS</span><select name="maxPlayers"><option value="2">2 seats</option><option value="3">3 seats</option><option value="4">4 seats</option><option value="5">5 seats</option><option value="6" selected>6 seats</option><option value="7">7 seats</option><option value="8">8 seats</option><option value="9">9 seats</option><option value="10">10 seats</option></select></label>
           </div>
           <button class="primary-button" type="submit"><span>Create private table</span><span class="button-icon">↗</span></button>
@@ -92,7 +93,7 @@
           </div>
           <div class="lobby-table-scene" aria-hidden="true">
             <div class="lobby-table-glow"></div>
-          <div class="lobby-table-oval"><span class="lobby-spade">♠</span><strong>SOME STUFF POKER</strong><small>TEXAS HOLD’EM</small></div>
+            <div class="lobby-table-oval"><span class="lobby-spade" id="lobbyGameMark">♠</span><strong id="lobbyTableName">SOME STUFF POKER</strong><small id="lobbyGameName">TEXAS HOLD’EM</small></div>
             <div class="lobby-playing-cards"><i>A<span>♠</span></i><i>K<span>♥</span></i></div>
             <span class="lobby-orbit orbit-a"></span><span class="lobby-orbit orbit-b"></span>
           </div>
@@ -105,7 +106,7 @@
           <p class="lobby-control-copy">Send the code above. Friends show up here when they join.</p>
           <div class="lobby-player-list" id="lobbyPlayerList" aria-live="polite"></div>
           <div class="lobby-open-seats" id="lobbyOpenSeats"></div>
-          <div class="lobby-settings-row"><span>BUY-IN <strong id="lobbyBuyIn">1,000</strong></span><span>BLINDS <strong id="lobbyBlinds">5 / 10</strong></span></div>
+          <div class="lobby-settings-row"><span><span id="lobbyBuyLabel">BUY-IN</span> <strong id="lobbyBuyIn">1,000</strong></span><span><span id="lobbyBetLabel">BLINDS</span> <strong id="lobbyBlinds">5 / 10</strong></span></div>
           <label class="lobby-seat-setting" for="lobbySeatLimit"><span>TABLE SIZE</span><select id="lobbySeatLimit" aria-label="Table size"><option value="2">2 seats</option><option value="3">3 seats</option><option value="4">4 seats</option><option value="5">5 seats</option><option value="6">6 seats</option><option value="7">7 seats</option><option value="8">8 seats</option><option value="9">9 seats</option><option value="10">10 seats</option></select></label>
           <div class="lobby-start-block" id="hostStartPanel">
             <div class="lobby-ready-copy"><span class="ready-icon">♧</span><span><strong id="readyCount">1 / 6 seats filled</strong><small id="readyHint">Share the code. You can start once one friend joins.</small></span></div>
@@ -170,15 +171,58 @@
           <button class="leave-button" id="leaveRoom" type="button">Leave this table <span>↗</span></button>
         </aside>
       </div>
+
+      <div class="room-layout blackjack-layout" id="blackjackLayout" hidden>
+        <section class="table-panel blackjack-panel">
+          <div class="table-toolbar">
+            <div class="live-label"><span class="live-dot"></span><span id="blackjackConnection">CONNECTED</span></div>
+            <div class="toolbar-meta"><span id="blackjackRound">ROUND 1</span><span class="toolbar-divider"></span><span id="blackjackBetMeta">BET 20</span></div>
+          </div>
+          <div class="blackjack-felt">
+            <div class="blackjack-zone dealer-zone">
+              <div class="blackjack-zone-title"><span>DEALER</span><strong id="dealerTotal">—</strong></div>
+              <div class="blackjack-cards" id="dealerCards"></div>
+            </div>
+            <div class="blackjack-divider"><span>YOUR TABLE</span></div>
+            <div class="blackjack-hands" id="blackjackHands" aria-live="polite"></div>
+            <p class="blackjack-message" id="blackjackMessage">Waiting for the host to deal.</p>
+          </div>
+          <div class="blackjack-controls" id="blackjackControls" hidden>
+            <div class="action-status"><span class="turn-pulse"></span><strong id="blackjackTurnLabel">Your turn</strong><small id="blackjackTurnNote"></small></div>
+            <div class="blackjack-action-buttons">
+              <button class="check-button" id="blackjackHit" type="button" data-blackjack-action="hit">Hit</button>
+              <button class="call-button" id="blackjackStand" type="button" data-blackjack-action="stand">Stand</button>
+              <button class="raise-button" id="blackjackDouble" type="button" data-blackjack-action="double">Double</button>
+            </div>
+          </div>
+          <div class="next-hand-row" id="blackjackNextRow" hidden>
+            <p id="blackjackResult">Round complete.</p>
+            <button class="primary-button start-button" id="blackjackNext" type="button"><span>Deal next round</span><span class="button-icon">↗</span></button>
+          </div>
+        </section>
+        <aside class="side-panel blackjack-side-panel">
+          <div class="side-card roster-card">
+            <div class="side-card-heading"><span>AT THE TABLE</span><span id="blackjackSeatCount">0 / 6</span></div>
+            <div class="player-list" id="blackjackRoster"></div>
+            <div class="table-settings"><span>BET PER ROUND</span><strong id="blackjackBetValue">20 chips</strong><span>YOUR STACK</span><strong id="blackjackStackValue">1,000 chips</strong></div>
+          </div>
+          <div class="side-card hand-card">
+            <div class="side-card-heading"><span>BLACKJACK</span><span class="small-spade">♣</span></div>
+            <p>Get closer to 21 than the dealer without going over. Aces count as 1 or 11.</p>
+            <button class="text-button" id="blackjackRulesLink" type="button">Quick rules <span>↗</span></button>
+          </div>
+          <button class="leave-button" id="blackjackLeave" type="button">Leave this table <span>↗</span></button>
+        </aside>
+      </div>
     </section>
   </main>
 
   <dialog class="rules-dialog" id="rulesDialog">
     <form method="dialog"><button class="dialog-close" aria-label="Close">×</button></form>
     <div class="eyebrow"><span class="eyebrow-line"></span> QUICK REFERENCE</div>
-    <h2>Hand rankings</h2>
-    <p class="rules-intro">From strongest to highest card. The best five cards play.</p>
-    <ol class="rank-list">
+    <h2 id="rulesTitle">Hand rankings</h2>
+    <p class="rules-intro" id="rulesIntro">From strongest to highest card. The best five cards play.</p>
+    <ol class="rank-list" id="pokerRulesContent">
       <li><b>01</b><span><strong>Royal flush</strong><small>A, K, Q, J, 10, same suit</small></span><i>♠</i></li>
       <li><b>02</b><span><strong>Straight flush</strong><small>Five in a row, same suit</small></span><i>♦</i></li>
       <li><b>03</b><span><strong>Four of a kind</strong><small>Four cards of the same rank</small></span><i>♠</i></li>
@@ -190,10 +234,18 @@
       <li><b>09</b><span><strong>One pair</strong><small>Two cards of the same rank</small></span><i>♠</i></li>
       <li><b>10</b><span><strong>High card</strong><small>Your highest card</small></span><i>♦</i></li>
     </ol>
+    <ol class="rank-list blackjack-rules" id="blackjackRulesContent" hidden>
+      <li><b>01</b><span><strong>Goal</strong><small>Finish closer to 21 than the dealer without going over.</small></span><i>♣</i></li>
+      <li><b>02</b><span><strong>Hit</strong><small>Take another card. Go over 21 and the hand busts.</small></span><i>♠</i></li>
+      <li><b>03</b><span><strong>Stand</strong><small>Keep your total and let the dealer play.</small></span><i>♦</i></li>
+      <li><b>04</b><span><strong>Double</strong><small>Double your bet, take one card, then stand.</small></span><i>♥</i></li>
+      <li><b>05</b><span><strong>Blackjack</strong><small>An ace and a ten-value card on the first deal pays 3:2.</small></span><i>♣</i></li>
+      <li><b>06</b><span><strong>Push</strong><small>A tie returns your bet. Dealer stands on 17.</small></span><i>♠</i></li>
+    </ol>
   </dialog>
   <dialog class="leave-dialog" id="leaveDialog" aria-labelledby="leaveDialogTitle">
     <h2 id="leaveDialogTitle">Leave this table?</h2>
-    <p>You’ll return to the poker lobby.</p>
+    <p>You’ll return to the card room lobby.</p>
     <div class="leave-dialog-actions">
       <button class="stay-button" id="stayAtTable" type="button">Stay here</button>
       <button class="confirm-leave-button" id="confirmLeave" type="button">Leave table</button>

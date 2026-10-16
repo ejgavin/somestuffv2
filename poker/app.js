@@ -54,8 +54,10 @@
   function setConnectionState(connected) {
     const label = connected ? 'CONNECTED' : 'RECONNECTING';
     $('connectionLabel').textContent = label;
+    $('blackjackConnection').textContent = label;
     $('lobbyConnectionLabel').textContent = connected ? 'LIVE TABLE' : 'RECONNECTING';
     $('connectionLabel').previousElementSibling.classList.toggle('offline', !connected);
+    $('blackjackConnection').previousElementSibling.classList.toggle('offline', !connected);
   }
   function receiveRoom(nextRoom) {
     if (!nextRoom) return false;
@@ -117,9 +119,32 @@
   $('createForm').addEventListener('submit', (event) => {
     event.preventDefault();
     submitForm(event.currentTarget, '/create', (form) => ({
-      name: form.get('name'), startingStack: Number(form.get('stack')), smallBlind: Number(form.get('blind')), maxPlayers: Number(form.get('maxPlayers'))
+      name: form.get('name'), startingStack: Number(form.get('stack')),
+      smallBlind: form.get('gameMode') === 'blackjack' ? 5 : Number(form.get('blind')),
+      blackjackBet: form.get('gameMode') === 'blackjack' ? Number(form.get('blind')) : 20,
+      gameMode: form.get('gameMode'), maxPlayers: Number(form.get('maxPlayers'))
     }));
   });
+  const createMode = $('createGameMode'), createBet = $('createBet');
+  const pokerBetOptions = [['10', '5 / 10'], ['20', '10 / 20'], ['5', '2 / 5']];
+  const blackjackBetOptions = [['10', '10 chips'], ['20', '20 chips'], ['50', '50 chips'], ['100', '100 chips']];
+  let lastCreateMode = 'poker', selectedPokerBet = '10', selectedBlackjackBet = '20';
+  function updateCreateMode() {
+    if (lastCreateMode === 'blackjack') selectedBlackjackBet = createBet.value;
+    else selectedPokerBet = createBet.value;
+    const blackjack = createMode.value === 'blackjack';
+    const options = blackjack ? blackjackBetOptions : pokerBetOptions;
+    createBet.innerHTML = options.map(([value, label]) => '<option value="' + value + '">' + label + '</option>').join('');
+    createBet.value = blackjack
+      ? (blackjackBetOptions.some(([value]) => value === selectedBlackjackBet) ? selectedBlackjackBet : '20')
+      : (pokerBetOptions.some(([value]) => value === selectedPokerBet) ? selectedPokerBet : '10');
+    $('createBetLabel').textContent = blackjack ? 'BET PER ROUND' : 'BLINDS';
+    $('createDescription').textContent = blackjack
+      ? 'Choose a table bet and play together against the dealer.'
+      : 'Choose a stack and blinds. We’ll make a code to share.';
+    lastCreateMode = blackjack ? 'blackjack' : 'poker';
+  }
+  createMode.addEventListener('change', updateCreateMode);
   $('joinForm').addEventListener('submit', (event) => {
     event.preventDefault();
     submitForm(event.currentTarget, '/join', (form) => ({
@@ -139,10 +164,18 @@
 
   function renderRoom() {
     if (!room || !session) return;
+    if (room.settings.gameMode === 'blackjack') { renderBlackjackRoom(); return; }
+    $('blackjackLayout').hidden = true;
     const me = room.players.find((player) => player.you);
     const hand = room.hand;
     const handLive = room.phase === 'playing', ended = room.phase === 'hand-end', inLobby = room.phase === 'waiting';
     const host = Boolean(me && me.host);
+    $('startGame').querySelector('span:first-child').textContent = 'Start the game';
+    $('lobbyTableName').textContent = 'SOME STUFF POKER';
+    $('lobbyGameName').textContent = 'TEXAS HOLD’EM';
+    $('lobbyGameMark').textContent = '♠';
+    $('lobbyBuyLabel').textContent = 'BUY-IN';
+    $('lobbyBetLabel').textContent = 'BLINDS';
     preGameLobby.hidden = !inLobby;
     roomLayout.hidden = inLobby;
     document.body.classList.toggle('in-game', !inLobby);
@@ -184,6 +217,84 @@
     const cards = me && me.cards || [];
     $('privateCards').innerHTML = cards.length ? cards.map((card) => cardMarkup(card)).join('') : cardMarkup(null, true) + cardMarkup(null, true);
     $('handStrength').textContent = me && me.handName || (handLive ? 'BUILDING' : '');
+  }
+
+  function renderBlackjackRoom() {
+    const me = room.players.find((player) => player.you);
+    const hand = room.hand;
+    const inLobby = room.phase === 'waiting';
+    const handLive = room.phase === 'playing';
+    const ended = room.phase === 'hand-end';
+    const host = Boolean(me && me.host);
+    const bet = Number(room.settings.blackjackBet || 20);
+    preGameLobby.hidden = !inLobby;
+    roomLayout.hidden = true;
+    $('blackjackLayout').hidden = inLobby;
+    document.body.classList.toggle('in-game', !inLobby);
+    $('roomCode').textContent = room.code;
+    $('roomTitle').textContent = room.name || 'Some Stuff Blackjack';
+    $('roomStatusLabel').textContent = inLobby ? 'BLACKJACK TABLE' : 'BLACKJACK · ROUND ' + (hand ? hand.number : 1);
+    $('roomSubTitle').textContent = inLobby ? 'Share the code. Everyone takes a turn against the dealer.' : (hand && hand.message || 'Round in progress.');
+    $('roomCode').textContent = room.code;
+    $('lobbyTableName').textContent = 'SOME STUFF';
+    $('lobbyGameName').textContent = 'BLACKJACK';
+    $('lobbyGameMark').textContent = '♣';
+    $('lobbyBuyLabel').textContent = 'START STACK';
+    $('lobbyBetLabel').textContent = 'BET';
+    $('handNumber').textContent = inLobby ? 'LOBBY' : 'ROUND ' + (hand ? hand.number : 1);
+    $('blindLabel').textContent = 'BET ' + bet + ' PER ROUND';
+    $('sideBlindLabel').textContent = bet + ' CHIPS';
+    $('buyInLabel').textContent = Number(room.settings.startingStack).toLocaleString();
+    $('seatCount').textContent = room.players.length + ' / ' + room.settings.maxPlayers;
+    $('lobbyRosterCount').textContent = room.players.length + ' / ' + room.settings.maxPlayers + ' SEATED';
+    $('lobbyStageCount').textContent = room.players.length + ' / ' + room.settings.maxPlayers + ' SEATS';
+    $('lobbyBuyIn').textContent = Number(room.settings.startingStack).toLocaleString();
+    $('lobbyBlinds').textContent = bet + ' chips';
+    $('lobbySeatLimit').value = String(room.settings.maxPlayers);
+    $('lobbySeatLimit').disabled = !host || busy;
+    $('hostStartPanel').hidden = !host;
+    $('guestStartPanel').hidden = host;
+    $('readyCount').textContent = room.players.length + ' / ' + room.settings.maxPlayers + ' seats filled';
+    $('readyHint').textContent = host ? 'Start when everyone is ready.' : 'Waiting for the host to deal.';
+    $('guestWaitMessage').textContent = 'The host will deal the first round.';
+    $('lobbyStageMessage').textContent = room.players.length === 1 ? 'Invite friends or start a solo round.' : 'Your table is ready. Deal whenever you like.';
+    $('startGame').querySelector('span:first-child').textContent = 'Deal first round';
+    $('startGame').disabled = busy || !host || !room.players.some((player) => player.stack > 0);
+    $('blackjackSeatCount').textContent = room.players.length + ' / ' + room.settings.maxPlayers;
+    $('blackjackBetMeta').textContent = 'BET ' + bet;
+    $('blackjackBetValue').textContent = bet + ' chips';
+    $('blackjackStackValue').textContent = Number(me && me.stack || 0).toLocaleString() + ' chips';
+    $('blackjackRound').textContent = 'ROUND ' + (hand ? hand.number : 1);
+    $('blackjackMessage').textContent = hand && hand.message || (inLobby ? 'Waiting for the host to deal.' : 'Round complete.');
+    $('dealerCards').innerHTML = hand && hand.dealerCards
+      ? hand.dealerCards.map((card) => cardMarkup(card)).join('') + (hand.dealerHidden ? cardMarkup(null, true) : '')
+      : '';
+    $('dealerTotal').textContent = hand && hand.dealerCards && hand.dealerCards.length ? String(hand.dealerTotal) : '—';
+    const statusLabels = { playing: 'IN HAND', stood: 'STAND', bust: 'BUST', blackjack: 'BLACKJACK', won: 'WIN', lost: 'DEALER WINS', push: 'PUSH' };
+    $('blackjackHands').innerHTML = room.players.map((player) => {
+      const status = statusLabels[player.blackjackStatus] || (handLive ? 'WAITING' : 'READY');
+      const cards = (player.cards || []).map((card) => cardMarkup(card)).join('') || '<span class="blackjack-no-cards">Next round</span>';
+      const total = player.cards && player.cards.length ? '<strong>' + Number(player.blackjackTotal || 0) + '</strong>' : '<strong>—</strong>';
+      return '<article class="blackjack-hand' + (player.you ? ' you' : '') + (player.turn ? ' active' : '') + '">' +
+        '<div class="blackjack-hand-top"><span class="blackjack-hand-name">' + safeText(player.name) + (player.you ? ' · YOU' : '') + '</span><span class="blackjack-hand-status ' + safeText(player.blackjackStatus || '') + '">' + status + '</span></div>' +
+        '<div class="blackjack-hand-cards">' + cards + '</div>' +
+        '<div class="blackjack-hand-meta"><span>BET ' + Number(player.wager || 0).toLocaleString() + '</span><span>TOTAL ' + total + '</span></div></article>';
+    }).join('');
+    const actionTurn = handLive && Boolean(me && me.turn && me.blackjackStatus === 'playing');
+    $('blackjackControls').hidden = !handLive;
+    $('blackjackTurnLabel').textContent = actionTurn ? 'Your turn' : handLive ? (hand.turnPlayerName || 'Waiting') + '’s turn' : 'Round complete';
+    $('blackjackTurnNote').textContent = actionTurn ? 'You have ' + me.blackjackTotal + ' · bet ' + Number(me.wager || 0).toLocaleString() : '';
+    $('blackjackHit').disabled = busy || !actionTurn;
+    $('blackjackStand').disabled = busy || !actionTurn;
+    $('blackjackDouble').disabled = busy || !actionTurn || !me || me.cards.length !== 2 || me.stack < me.wager;
+    $('blackjackNextRow').hidden = !ended;
+    $('blackjackResult').textContent = ended ? hand.message : '';
+    $('blackjackNext').hidden = !host || !hand || !hand.canDealNext;
+    $('blackjackNext').disabled = busy || !host || !hand || !hand.canDealNext;
+    $('blackjackRoster').innerHTML = room.players.map((player) => {
+      const label = player.host ? 'HOST' : player.online ? 'IN THE ROOM' : 'RECONNECTING';
+      return '<div class="roster-row"><span class="roster-avatar">' + safeText((player.name || '?').slice(0, 1).toUpperCase()) + '</span><span class="roster-name">' + safeText(player.name) + (player.you ? ' <small>(YOU)</small>' : '') + '</span><span class="roster-host">' + label + '</span><span class="roster-online' + (player.online ? '' : ' offline') + '"></span></div>';
+    }).join('');
   }
 
   function renderPlayers() {
@@ -275,7 +386,7 @@
   async function act(action, extra) {
     if (!session || busy) return;
     busy = true;
-    document.querySelectorAll('#actionArea button').forEach((button) => { button.disabled = true; });
+    document.querySelectorAll('#actionArea button, #blackjackControls button, #blackjackNext, #nextHand, #startGame').forEach((button) => { button.disabled = true; });
     try {
       const data = await request('/action', { method: 'POST', body: Object.assign({ code: session.code, token: session.token, action }, extra || {}) });
       receiveRoom(data.room);
@@ -289,8 +400,12 @@
       act(action, action === 'raise' ? { to: Number($('raiseRange').value) } : {});
     });
   });
+  document.querySelectorAll('[data-blackjack-action]').forEach((button) => {
+    button.addEventListener('click', () => act(button.dataset.blackjackAction));
+  });
   $('startGame').addEventListener('click', () => act('start'));
   $('nextHand').addEventListener('click', () => act('next-hand'));
+  $('blackjackNext').addEventListener('click', () => act('next-hand'));
   $('lobbySeatLimit').addEventListener('change', (event) => {
     act('set-seats', { maxPlayers: Number(event.currentTarget.value) });
   });
@@ -321,10 +436,19 @@
     completeLeaveRoom();
   });
   $('leaveRoom').addEventListener('click', leaveRoom);
+  $('blackjackLeave').addEventListener('click', leaveRoom);
   $('backHome').addEventListener('click', leaveRoom);
-  function openRules() { $('rulesDialog').showModal(); }
+  function openRules() {
+    const blackjack = room ? room.settings.gameMode === 'blackjack' : createMode.value === 'blackjack';
+    $('pokerRulesContent').hidden = blackjack;
+    $('blackjackRulesContent').hidden = !blackjack;
+    $('rulesTitle').textContent = blackjack ? 'Blackjack rules' : 'Hand rankings';
+    $('rulesIntro').textContent = blackjack ? 'Aces count as 1 or 11. The dealer stands on 17.' : 'From strongest to highest card. The best five cards play.';
+    $('rulesDialog').showModal();
+  }
   $('rulesButton').addEventListener('click', openRules);
   $('showRules').addEventListener('click', openRules);
+  $('blackjackRulesLink').addEventListener('click', openRules);
 
   async function restoreSession() {
     let saved;
