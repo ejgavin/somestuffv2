@@ -8,8 +8,8 @@
     <title>Code Bench</title>
     <link rel="icon" href="./mark.svg" type="image/svg+xml" />
     <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
-    <link rel="stylesheet" href="./styles.css?v=8" />
-    <script src="./app.js?v=21" defer></script>
+    <link rel="stylesheet" href="./styles.css?v=11" />
+    <script src="./app.js?v=26" defer></script>
   </head>
   <body>
     <div class="page-shell">
@@ -96,7 +96,10 @@
                 </div>
                 <div id="editorFrame" class="editor-frame">
                   <div id="lineNumbers" class="line-numbers" aria-hidden="true"></div>
-                  <textarea id="editor" class="editor" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" aria-label="Python code"></textarea>
+                  <div class="editor-input-wrap">
+                    <pre id="editorHighlight" class="editor-highlight" aria-hidden="true"><code id="editorHighlightCode"></code></pre>
+                    <textarea id="editor" class="editor" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" aria-label="Python code"></textarea>
+                  </div>
                 </div>
                 <div id="assetPreview" class="asset-preview" hidden>
                   <img id="assetImage" alt="Uploaded image preview" hidden />
@@ -104,7 +107,6 @@
                 </div>
                 <div id="editorStatusbar" class="editor-statusbar">
                   <div class="runtime-status"><span id="runtimeDot" class="status-dot"></span><span id="runtimeStatus">Ready</span></div>
-                  <button id="typoHint" class="typo-hint" type="button" hidden></button>
                   <div class="editor-status-right">
                     <span id="cursorPosition" class="cursor-position">Ln 1, Col 1</span>
                     <div class="shortcut-hint"><kbd>Tab</kbd> indent · <kbd>⌘</kbd><kbd>Enter</kbd> run</div>

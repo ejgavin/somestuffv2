@@ -39,6 +39,7 @@ for number in range(1, 4):
   const elements = {
     editor: document.querySelector("#editor"),
     editorFrame: document.querySelector("#editorFrame"),
+    editorHighlightCode: document.querySelector("#editorHighlightCode"),
     assetPreview: document.querySelector("#assetPreview"),
     assetImage: document.querySelector("#assetImage"),
     assetInfo: document.querySelector("#assetInfo"),
@@ -50,7 +51,6 @@ for number in range(1, 4):
     editorStatusbar: document.querySelector("#editorStatusbar"),
     runtimeDot: document.querySelector("#runtimeDot"),
     runtimeStatus: document.querySelector("#runtimeStatus"),
-    typoHint: document.querySelector("#typoHint"),
     cursorPosition: document.querySelector("#cursorPosition"),
     outputDot: document.querySelector("#outputDot"),
     outputStatus: document.querySelector("#outputStatus"),
@@ -109,9 +109,11 @@ for number in range(1, 4):
   let canvasFrameQueued = false;
   let activeImageUrl = null;
   let fileSaveTimer = null;
-  let typoTimer = null;
-  let typoIssues = [];
-  let typoIssueIndex = 0;
+  const pythonHighlightKeywords = new Set("and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield match case".split(" "));
+  const javaHighlightKeywords = new Set("abstract assert boolean break byte case catch char class const continue default do double else enum extends final finally float for goto if implements import instanceof int interface long native new package private protected public return short static strictfp super switch synchronized this throw throws transient try void volatile while var record sealed permits".split(" "));
+  const pythonHighlightConstants = new Set(["True", "False", "None"]);
+  const javaHighlightConstants = new Set(["true", "false", "null"]);
+  const pythonBuiltins = new Set("print input open range len str int float bool list dict set tuple sum min max abs round sorted reversed enumerate zip map filter any all isinstance type super".split(" "));
 
   await initializeWorkspace();
   updateLineNumbers();
@@ -253,6 +255,23 @@ for number in range(1, 4):
     }
   }
 
+  function removePersistedProjectFile(file) {
+    const project = file.project === "java" ? "java" : "python";
+    if (projectDB) {
+      return new Promise((resolve) => {
+        try {
+          const transaction = projectDB.transaction(projectStoreName, "readwrite");
+          transaction.objectStore(projectStoreName).delete(`${project}\u0000${file.path}`);
+          transaction.oncomplete = () => resolve(true);
+          transaction.onerror = () => resolve(false);
+          transaction.onabort = () => resolve(false);
+        } catch { resolve(false); }
+      });
+    }
+    const remaining = Object.values(projectMaps).flatMap((files) => [...files.values()])[0];
+    return remaining ? persistProjectFile(remaining) : Promise.resolve(false);
+  }
+
   function scheduleFileSave(file) {
     clearTimeout(fileSaveTimer);
     const snapshot = { ...file };
@@ -314,7 +333,6 @@ for number in range(1, 4):
       elements.editor.value = file.text || "";
       updateLineNumbers();
       updateCursorPosition();
-      scheduleTypoCheck();
     }
     const canRun = isSourceFile(activePath);
     elements.runButton.disabled = !canRun;
@@ -334,24 +352,65 @@ for number in range(1, 4):
   function renderFileList() {
     elements.fileList.replaceChildren();
     for (const file of [...projectFiles.values()].sort((a, b) => a.path.localeCompare(b.path))) {
-      const row = document.createElement("button");
-      row.type = "button";
+      const row = document.createElement("div");
       row.className = `file-row${file.path === activePath ? " is-active" : ""}`;
       row.setAttribute("role", "listitem");
-      row.setAttribute("aria-label", file.path);
       row.title = file.path;
       const depth = Math.max(0, file.path.split("/").length - 1);
       row.style.paddingLeft = `${6 + depth * 12}px`;
+      const openButton = document.createElement("button");
+      openButton.type = "button";
+      openButton.className = "file-open";
+      openButton.setAttribute("aria-label", `Open ${file.path}`);
       const icon = document.createElement("span");
       icon.className = "file-row-icon";
       icon.textContent = file.kind === "asset" ? "▧" : isSourceFile(file.path) ? "›" : "·";
       const name = document.createElement("span");
       name.className = "file-row-name";
       name.textContent = file.path.split("/").pop();
-      row.append(icon, name);
-      row.addEventListener("click", () => selectFile(file.path));
+      openButton.append(icon, name);
+      openButton.addEventListener("click", () => selectFile(file.path));
+      const deleteButton = document.createElement("button");
+      deleteButton.type = "button";
+      deleteButton.className = "file-delete";
+      deleteButton.textContent = "×";
+      deleteButton.title = `Delete ${file.path}`;
+      deleteButton.setAttribute("aria-label", `Delete ${file.path}`);
+      deleteButton.addEventListener("click", () => deleteProjectFile(file.path));
+      row.append(openButton, deleteButton);
       elements.fileList.append(row);
     }
+  }
+
+  function deleteProjectFile(path) {
+    if (activeJob) return;
+    const file = projectFiles.get(path);
+    if (!file) return;
+    if (isSourceFile(path) && [...projectFiles.values()].filter((item) => isSourceFile(item.path)).length <= 1) {
+      showToast("Keep at least one code file in this project.", true);
+      return;
+    }
+    if (!window.confirm(`Delete “${path}”? This can’t be undone.`)) return;
+    if (activePath === path) {
+      clearTimeout(fileSaveTimer);
+      fileSaveTimer = null;
+    }
+    projectFiles.delete(path);
+    void removePersistedProjectFile(file);
+    if (activePaths[activeLanguage] === path) {
+      activePaths[activeLanguage] = findMainFile(activeLanguage);
+    }
+    if (activePath === path) {
+      const nextFile = projectFiles.get(activePaths[activeLanguage])
+        || [...projectFiles.values()].find((item) => isSourceFile(item.path))
+        || projectFiles.values().next().value;
+      activePath = nextFile.path;
+      activePaths[activeLanguage] = activePath;
+      activeCodePath = findMainFile(activeLanguage);
+      loadActiveFile();
+    }
+    renderFileList();
+    showToast(`Deleted ${path}.`);
   }
 
   function selectFile(path, saveCurrent = true) {
@@ -378,6 +437,61 @@ for number in range(1, 4):
     const count = Math.max(1, elements.editor.value.split("\n").length);
     elements.lineNumbers.textContent = Array.from({ length: count }, (_, index) => index + 1).join("\n");
     elements.lineNumbers.scrollTop = elements.editor.scrollTop;
+    try {
+      updateSyntaxHighlight();
+    } catch {
+      elements.editorHighlightCode.textContent = elements.editor.value;
+      syncEditorScroll();
+    }
+  }
+
+  function syncEditorScroll() {
+    elements.editorHighlightCode.style.transform = `translate(${-elements.editor.scrollLeft}px, ${-elements.editor.scrollTop}px)`;
+  }
+
+  function updateSyntaxHighlight() {
+    const codeElement = elements.editorHighlightCode;
+    if (!codeElement) return;
+    const source = elements.editor.value;
+    const keywords = activeLanguage === "python" ? pythonHighlightKeywords : javaHighlightKeywords;
+    const constants = activeLanguage === "python" ? pythonHighlightConstants : javaHighlightConstants;
+    const tokens = /(?:\"\"\"[\s\S]*?\"\"\"|'''[\s\S]*?'''|\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|#[^\n]*|\/\/[^\n]*|\/\*[\s\S]*?\*\/|\b(?:0[xX][\da-fA-F]+|\d+(?:\.\d*)?(?:[eE][+-]?\d+)?)\b|[A-Za-z_$][\w$]*|\s+|.)/g;
+    let previousWord = "";
+    codeElement.replaceChildren();
+    let match;
+    while ((match = tokens.exec(source))) {
+      const token = match[0];
+      const start = match.index + token.length;
+      const nextCharacterMatch = source.slice(start).match(/^\s*([^\n])/);
+      const nextCharacter = nextCharacterMatch ? nextCharacterMatch[1] : "";
+      let tokenClass = "";
+      if (/^\s+$/.test(token)) {
+        codeElement.append(document.createTextNode(token));
+        continue;
+      }
+      if (token.startsWith("#") || token.startsWith("//") || token.startsWith("/*")) tokenClass = "token-comment";
+      else if (/^(?:\"|'|`)/.test(token)) tokenClass = "token-string";
+      else if (/^\d/.test(token)) tokenClass = "token-number";
+      else if (/^[A-Za-z_$][\w$]*$/.test(token)) {
+        if (keywords.has(token)) tokenClass = "token-keyword";
+        else if (constants.has(token)) tokenClass = "token-constant";
+        else if (previousWord === "def") tokenClass = "token-definition";
+        else if (previousWord === "class" || (activeLanguage === "java" && /^[A-Z]/.test(token))) tokenClass = "token-type";
+        else if (token === "self" || token === "this") tokenClass = "token-self";
+        else if (nextCharacter === "(" || (activeLanguage === "python" && pythonBuiltins.has(token))) tokenClass = "token-function";
+      } else if (/^[=+\-*%<>!&|^~:]+$/.test(token)) tokenClass = "token-operator";
+      if (tokenClass) {
+        const span = document.createElement("span");
+        span.className = tokenClass;
+        span.textContent = token;
+        codeElement.append(span);
+      } else {
+        codeElement.append(document.createTextNode(token));
+      }
+      if (/^[A-Za-z_$][\w$]*$/.test(token)) previousWord = token;
+      else previousWord = "";
+    }
+    syncEditorScroll();
   }
 
   function updateCursorPosition() {
@@ -569,111 +683,6 @@ for number in range(1, 4):
       const delta = nextLine.length + 1;
       replaceEditorText(changed, start + delta, end + delta);
     }
-  }
-
-  const PYTHON_NAMES = `print input open range len str int float bool list dict set tuple sum min max abs round sorted reversed enumerate zip map filter any all isinstance issubclass type id hash repr format property staticmethod classmethod super iter next slice bytes bytearray memoryview ord chr bin hex oct pow divmod complex help quit exit exec eval compile vars locals globals dir getattr setattr hasattr delattr callable breakpoint forward backward left right circle goto setpos setx sety home pencolor fillcolor bgcolor color pensize width speed dot write clear reset begin_fill end_fill filling hideturtle showturtle penup pendown position xcor ycor heading towards distance degrees radians tracer update screen screensize title done mainloop setup bye radians degrees sin cos tan sqrt floor ceil pi`;
-  const JAVA_NAMES = `System out err print println printf main String Integer Double Float Long Short Byte Boolean Character Math abs min max pow sqrt floor ceil round random parseInt parseDouble length charAt substring equals equalsIgnoreCase compareTo contains startsWith endsWith indexOf lastIndexOf trim strip split replace toString hashCode getClass valueOf isEmpty add remove get set size clear containsKey put next hasNext close readLine append`;
-  const LANGUAGE_WORDS = `if elif else for while break continue pass return raise try except finally with as lambda yield import from class def async await match case and or not is in True False None public private protected static final void boolean byte short int long float double char new return throw throws try catch finally if else for while do switch case default break continue class interface extends implements package import this super null true false instanceof enum var final abstract`;
-  const PYTHON_KEYWORDS = `if elif else for while break continue pass return raise try except finally with as lambda yield import from class def async await match case and or not is in`;
-  const JAVA_KEYWORDS = `public private protected static final void boolean byte short int long float double char new return throw throws try catch finally if else for while do switch case default break continue class interface extends implements package import this super instanceof enum var abstract`;
-
-  function maskStringsAndComments(code, language = activeLanguage) {
-    const stringsMasked = code.replace(/("""[\s\S]*?"""|'''[\s\S]*?'''|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`)/g, (literal) => literal.replace(/[^\n]/g, " "));
-    const commentPattern = language === "python" ? /#[^\n]*/g : /\/\/[^\n]*|\/\*[\s\S]*?\*\//g;
-    return stringsMasked.replace(commentPattern, (comment) => comment.replace(/[^\n]/g, " "));
-  }
-
-  function editDistance(first, second) {
-    const a = first.toLowerCase();
-    const b = second.toLowerCase();
-    const matrix = Array.from({ length: a.length + 1 }, (_, row) => Array.from({ length: b.length + 1 }, (_, column) => row ? column ? 0 : row : column));
-    for (let row = 1; row <= a.length; row += 1) {
-      for (let column = 1; column <= b.length; column += 1) {
-        const cost = a[row - 1] === b[column - 1] ? 0 : 1;
-        matrix[row][column] = Math.min(matrix[row - 1][column] + 1, matrix[row][column - 1] + 1, matrix[row - 1][column - 1] + cost);
-        if (row > 1 && column > 1 && a[row - 1] === b[column - 2] && a[row - 2] === b[column - 1]) {
-          matrix[row][column] = Math.min(matrix[row][column], matrix[row - 2][column - 2] + 1);
-        }
-      }
-    }
-    return matrix[a.length][b.length];
-  }
-
-  function findTypo(name, candidates) {
-    if (name.length < 3 || candidates.has(name)) return null;
-    let bestDistance = Infinity;
-    let best = [];
-    for (const candidate of candidates) {
-      if (candidate.length < 3 || Math.abs(candidate.length - name.length) > 2) continue;
-      const distance = editDistance(name, candidate);
-      const limit = Math.max(name.length, candidate.length) < 6 ? 1 : 2;
-      if (distance > limit) continue;
-      if (distance < bestDistance) { bestDistance = distance; best = [candidate]; }
-      else if (distance === bestDistance && !best.includes(candidate)) best.push(candidate);
-    }
-    return best.length === 1 ? best[0] : null;
-  }
-
-  function checkForTypos() {
-    const code = elements.editor.value;
-    const searchableCode = maskStringsAndComments(code);
-    const languageNames = activeLanguage === "python" ? PYTHON_NAMES : JAVA_NAMES;
-    const keywords = (activeLanguage === "python" ? PYTHON_KEYWORDS : JAVA_KEYWORDS).split(/\s+/);
-    const candidates = new Set(`${languageNames} ${LANGUAGE_WORDS}`.split(/\s+/));
-    const definitionPatternSource = activeLanguage === "python"
-      ? "^\\s*(?:async\\s+)?def\\s+([A-Za-z_]\\w*)"
-      : "^\\s*(?:(?:public|private|protected|static|final|synchronized|abstract|native)\\s+)*(?:void|boolean|byte|short|int|long|float|double|char|[A-Z][A-Za-z0-9_<>, ?\\[\\]]*)\\s+([A-Za-z_]\\w*)\\s*\\(";
-    for (const file of projectFiles.values()) {
-      if (file.kind !== "text" || !isSourceFile(file.path)) continue;
-      const source = maskStringsAndComments(file.path === activePath ? code : file.text || "", activeLanguage);
-      const fileDefinitions = new RegExp(definitionPatternSource, "gm");
-      for (const match of source.matchAll(fileDefinitions)) candidates.add(match[1]);
-    }
-    const definitions = [];
-    const definitionPattern = new RegExp(definitionPatternSource, "gm");
-    for (const match of searchableCode.matchAll(definitionPattern)) {
-      const name = match[1];
-      definitions.push({ name, index: match.index + match[0].indexOf(name) });
-      candidates.add(name);
-    }
-    const issues = [];
-    for (const definition of definitions) {
-      const suggestion = findTypo(definition.name, new Set(`${languageNames} ${keywords.join(" ")}`.split(/\s+/)));
-      if (suggestion) issues.push({ ...definition, suggestion });
-    }
-    const callPattern = /\b([A-Za-z_]\w*)\s*(?=\()/g;
-    for (const match of searchableCode.matchAll(callPattern)) {
-      const name = match[1];
-      const prefix = searchableCode.slice(Math.max(0, match.index - 14), match.index);
-      if (/\b(?:def|class)\s+$/.test(prefix) || candidates.has(name)) continue;
-      const suggestion = findTypo(name, candidates);
-      if (suggestion) issues.push({ name, index: match.index, suggestion });
-    }
-    const lineStartPattern = /^\s*([A-Za-z_]\w*)\b(?=[\s(:]|$)/gm;
-    for (const match of searchableCode.matchAll(lineStartPattern)) {
-      const name = match[1];
-      if (keywords.includes(name)) continue;
-      const suggestion = findTypo(name, new Set(keywords));
-      if (suggestion) issues.push({ name, index: match.index + match[0].indexOf(name), suggestion });
-    }
-    typoIssues = issues.sort((first, second) => first.index - second.index)
-      .filter((issue, index, all) => index === 0 || issue.index !== all[index - 1].index || issue.name !== all[index - 1].name);
-    typoIssueIndex = 0;
-    if (typoIssues.length) {
-      const first = typoIssues[0];
-      elements.typoHint.textContent = `Possible typo: ${first.name} → ${first.suggestion}${typoIssues.length > 1 ? ` (+${typoIssues.length - 1})` : ""}`;
-      elements.typoHint.title = typoIssues.length > 1 ? `${typoIssues.length} possible typos. Click to jump between them.` : "Possible spelling mistake. Click to select it.";
-      elements.typoHint.hidden = false;
-    } else {
-      elements.typoHint.hidden = true;
-      elements.typoHint.textContent = "";
-      elements.typoHint.title = "";
-    }
-  }
-
-  function scheduleTypoCheck() {
-    clearTimeout(typoTimer);
-    typoTimer = setTimeout(checkForTypos, 550);
   }
 
   function quoteCanPair(quote, textBefore) {
@@ -1411,12 +1420,14 @@ for number in range(1, 4):
     updateLineNumbers();
     saveActiveFile();
     updateCursorPosition();
-    scheduleTypoCheck();
   });
   elements.editor.addEventListener("blur", saveActiveFile);
   elements.editor.addEventListener("keyup", updateCursorPosition);
   elements.editor.addEventListener("click", updateCursorPosition);
-  elements.editor.addEventListener("scroll", () => { elements.lineNumbers.scrollTop = elements.editor.scrollTop; });
+  elements.editor.addEventListener("scroll", () => {
+    elements.lineNumbers.scrollTop = elements.editor.scrollTop;
+    syncEditorScroll();
+  });
   elements.editor.addEventListener("keydown", (event) => {
     if (event.key === "Tab") {
       event.preventDefault();
@@ -1464,19 +1475,6 @@ for number in range(1, 4):
         replaceEditorText(next, start + 1, start + 1 + selected.length);
       }
     }
-  });
-  elements.typoHint.addEventListener("click", () => {
-    if (!typoIssues.length) return;
-    const issue = typoIssues[typoIssueIndex];
-    const tokenEnd = issue.index + issue.name.length;
-    elements.editor.focus();
-    elements.editor.setSelectionRange(issue.index, tokenEnd);
-    typoIssueIndex = (typoIssueIndex + 1) % typoIssues.length;
-    const nextIssue = typoIssues[typoIssueIndex];
-    if (typoIssues.length > 1) {
-      elements.typoHint.textContent = `Possible typo: ${nextIssue.name} → ${nextIssue.suggestion} (+${typoIssues.length - 1})`;
-    }
-    updateCursorPosition();
   });
   elements.pythonTab.addEventListener("click", () => switchLanguage("python"));
   elements.javaTab.addEventListener("click", () => switchLanguage("java"));
