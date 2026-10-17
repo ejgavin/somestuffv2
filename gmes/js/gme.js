@@ -3,10 +3,11 @@ const COVER_CDN_BASE='https://raw.esm.sh/gh/freebuisness/covers@main/';
 const GAME_LIST_URL='https://raw.esm.sh/gh/freebuisness/assets@main/zones.json';
 const PINATA_HUNTER_4_SWF='https://data.gameflare.com/games/8331/COyseKUhPKCzaq.swf';
 const SUPPLEMENTAL_GAMES=[
-  {id:'custom-subway-surfers',name:'Subway Surfers',url:'subway-surfers.html',sourceUrl:'https://raw.esm.sh/gh/OM2356/Subway-Surfers@main/SubwaySurfers.html',port:true,featured:false},
+  {id:'custom-subway-surfers',name:'Subway Surfers',url:'subway-surfers.html',sourceUrl:'https://raw.esm.sh/gh/RohanChacko/Subway-Surfers@master/game.html',port:true,featured:false},
   {id:'custom-polytrack',name:'PolyTrack',url:'polytrack.html',sourceUrl:'https://raw.esm.sh/gh/Yinnotayl/Polytrack@main/index.html',port:true,featured:false},
-  {id:'custom-pinata-hunter-4',name:'Pinata Hunter 4',url:'pinata-hunter-4.html',sourceUrl:PINATA_HUNTER_4_SWF,swfUrl:PINATA_HUNTER_4_SWF,port:true,featured:true}
+  {id:'custom-pinata-hunter-4',name:'Pinata Hunter 4',url:'pinata-hunter-4.html',sourceUrl:PINATA_HUNTER_4_SWF,swfUrl:PINATA_HUNTER_4_SWF,port:true,featured:false}
 ];
+const DEFERRED_GAME_NAMES=new Set(SUPPLEMENTAL_GAMES.map(game=>String(game.name||'').trim().toLowerCase()));
 const DIRECT_GAME_FRAMES={'58':'https://1v1lolreloaded.com/index.html','88':'https://html5.gamedistribution.com/383ad09b92c7446b9113cccc29630517/?gd_sdk_referrer_url=https%3A%2F%2Fwww.fireboynwatergirl.com%2F%3Fid%3D2%26p%3Dgame','89':'https://html5.gamedistribution.com/f3a6e1ac0a77412289cbac47658b2b68/?gd_sdk_referrer_url=https%3A%2F%2Fwww.fireboynwatergirl.com%2F%3Fid%3D3%26p%3Dgame','86':'https://www.miniplay.com/embed/draw-climber','93':'https://www.miniplay.com/embed/shot-trigger','168':'https://www.miniplay.com/embed/blocky-snakes','266':'https://www.speedstars-online.com/play/speed-stars/','313':'https://play.gamepix.com/minesweeper-mania/embed?sid=20015'};
 const FNF_BLOB_DOCUMENT_IDS=new Set(['487','498','608','619','633','639','657','863']);
 const state={games:[],filtered:[],filter:'all',view:'home',query:'',current:null};
@@ -651,8 +652,10 @@ async function loadGames(){
       const cover=game.cover?resolveFeedUrl(game.cover,'{COVER_URL}',COVER_CDN_BASE):'';
       return {...game,id:String(game.id??index),url:fileName(listedSourceUrl)||String(game.id??index),sourceUrl,cover,port:Array.isArray(game.special)&&game.special.includes('port'),featured:Boolean(game.featured)||index<12};
     });
-    const supplemental=SUPPLEMENTAL_GAMES.filter(extra=>!normalized.some(game=>String(game.name||'').trim().toLowerCase()===extra.name.toLowerCase())).map(game=>({...game,id:String(game.id),url:String(game.url),port:Boolean(game.port),featured:Boolean(game.featured)}));
-    state.games=supplemental.concat(normalized).filter(game=>!isFilteredOutGame(game)&&!/^basketball legends$/i.test(String(game.name||'').trim()));
+    const deferred=normalized.filter(game=>DEFERRED_GAME_NAMES.has(String(game.name||'').trim().toLowerCase())).map(game=>({...game,featured:false}));
+    const regular=normalized.filter(game=>!DEFERRED_GAME_NAMES.has(String(game.name||'').trim().toLowerCase()));
+    const supplemental=SUPPLEMENTAL_GAMES.filter(extra=>!normalized.some(game=>String(game.name||'').trim().toLowerCase()===extra.name.toLowerCase())).map(game=>({...game,id:String(game.id),url:String(game.url),port:Boolean(game.port),featured:false}));
+    state.games=regular.concat(deferred,supplemental).filter(game=>!isFilteredOutGame(game)&&!/^basketball legends$/i.test(String(game.name||'').trim()));
     applyFilters();
     var params=new URLSearchParams(location.search),testGame=params.get('testGame');
     if(testGame&&testGame.toLowerCase()==='all'){
