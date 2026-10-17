@@ -76,6 +76,10 @@ for number in range(1, 4):
     resetButton: document.querySelector("#resetButton"),
     exampleSelect: document.querySelector("#exampleSelect"),
     toast: document.querySelector("#toast"),
+    deleteDialog: document.querySelector("#deleteDialog"),
+    deleteDialogMessage: document.querySelector("#deleteDialogMessage"),
+    cancelDeleteButton: document.querySelector("#cancelDeleteButton"),
+    confirmDeleteButton: document.querySelector("#confirmDeleteButton"),
     fileList: document.querySelector("#fileList"),
     projectFilesHeading: document.querySelector("#projectFilesHeading"),
     addFileButton: document.querySelector("#addFileButton"),
@@ -101,6 +105,7 @@ for number in range(1, 4):
   let activeJob = null;
   let nextJobId = 0;
   let toastTimer = null;
+  let pendingDeletePath = null;
   let canvasScene = [];
   let canvasQueue = [];
   let canvasQueueIndex = 0;
@@ -376,10 +381,29 @@ for number in range(1, 4):
       deleteButton.textContent = "×";
       deleteButton.title = `Delete ${file.path}`;
       deleteButton.setAttribute("aria-label", `Delete ${file.path}`);
-      deleteButton.addEventListener("click", () => deleteProjectFile(file.path));
+      deleteButton.addEventListener("click", () => requestDeleteProjectFile(file.path));
       row.append(openButton, deleteButton);
       elements.fileList.append(row);
     }
+  }
+
+  function requestDeleteProjectFile(path) {
+    if (activeJob) return;
+    const file = projectFiles.get(path);
+    if (!file) return;
+    if (isSourceFile(path) && [...projectFiles.values()].filter((item) => isSourceFile(item.path)).length <= 1) {
+      showToast("Keep at least one code file in this project.", true);
+      return;
+    }
+    pendingDeletePath = path;
+    elements.deleteDialogMessage.textContent = `Delete “${path}”? This can’t be undone.`;
+    elements.deleteDialog.showModal();
+  }
+
+  function confirmDeleteProjectFile() {
+    const path = pendingDeletePath;
+    elements.deleteDialog.close();
+    if (path) deleteProjectFile(path);
   }
 
   function deleteProjectFile(path) {
@@ -390,7 +414,6 @@ for number in range(1, 4):
       showToast("Keep at least one code file in this project.", true);
       return;
     }
-    if (!window.confirm(`Delete “${path}”? This can’t be undone.`)) return;
     if (activePath === path) {
       clearTimeout(fileSaveTimer);
       fileSaveTimer = null;
@@ -1513,6 +1536,12 @@ for number in range(1, 4):
     elements.editor.focus();
   });
   elements.addFileButton.addEventListener("click", openNewFileForm);
+  elements.cancelDeleteButton.addEventListener("click", () => elements.deleteDialog.close());
+  elements.confirmDeleteButton.addEventListener("click", confirmDeleteProjectFile);
+  elements.deleteDialog.addEventListener("close", () => { pendingDeletePath = null; });
+  elements.deleteDialog.addEventListener("click", (event) => {
+    if (event.target === elements.deleteDialog) elements.deleteDialog.close();
+  });
   elements.newFileForm.addEventListener("submit", addNewFile);
   elements.cancelNewFile.addEventListener("click", () => { elements.newFileForm.hidden = true; });
   elements.uploadFilesButton.addEventListener("click", () => elements.uploadInput.click());

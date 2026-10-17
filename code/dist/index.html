@@ -8,8 +8,8 @@
     <title>Code Bench</title>
     <link rel="icon" href="./mark.svg" type="image/svg+xml" />
     <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
-    <link rel="stylesheet" href="./styles.css?v=14" />
-    <script src="./app.js?v=29" defer></script>
+    <link rel="stylesheet" href="./styles.css?v=15" />
+    <script src="./app.js?v=30" defer></script>
   </head>
   <body>
     <div class="page-shell">
@@ -152,6 +152,16 @@
         </section>
       </main>
     </div>
+    <dialog id="deleteDialog" class="delete-dialog" aria-labelledby="deleteDialogTitle" aria-describedby="deleteDialogMessage">
+      <div class="delete-dialog-card">
+        <h2 id="deleteDialogTitle">Delete file?</h2>
+        <p id="deleteDialogMessage"></p>
+        <div class="delete-dialog-actions">
+          <button id="cancelDeleteButton" class="delete-dialog-cancel" type="button" autofocus>Cancel</button>
+          <button id="confirmDeleteButton" class="delete-dialog-confirm" type="button">Delete</button>
+        </div>
+      </div>
+    </dialog>
     <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
   </body>
 </html>
