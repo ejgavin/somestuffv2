@@ -1,11 +1,9 @@
 const GAME_CDN_BASE='https://raw.esm.sh/gh/gn-math/html@main/';
 const COVER_CDN_BASE='https://raw.esm.sh/gh/freebuisness/covers@main/';
 const GAME_LIST_URL='https://raw.esm.sh/gh/freebuisness/assets@main/zones.json';
-const SUPPLEMENTAL_GAMES=[
-  {id:'custom-polytrack',name:'PolyTrack',url:'polytrack.html',externalUrl:'https://app-polytrack.kodub.com/0.6.3/',externalSiteName:'PolyTrack',port:true,featured:false}
-];
+const SUPPLEMENTAL_GAMES=[];
 const gameNameKey=value=>String(value||'').trim().toLowerCase().replace(/[^a-z0-9]/g,'');
-const REMOVED_GAME_NAMES=new Set(['subwaysurfers','pinatahunter4']);
+const REMOVED_GAME_NAMES=new Set(['subwaysurfers','pinatahunter4','polytrack']);
 const DEFERRED_GAME_NAMES=new Set(SUPPLEMENTAL_GAMES.map(game=>gameNameKey(game.name)));
 const DIRECT_GAME_FRAMES={'58':'https://1v1lolreloaded.com/index.html','88':'https://html5.gamedistribution.com/383ad09b92c7446b9113cccc29630517/?gd_sdk_referrer_url=https%3A%2F%2Fwww.fireboynwatergirl.com%2F%3Fid%3D2%26p%3Dgame','89':'https://html5.gamedistribution.com/f3a6e1ac0a77412289cbac47658b2b68/?gd_sdk_referrer_url=https%3A%2F%2Fwww.fireboynwatergirl.com%2F%3Fid%3D3%26p%3Dgame','86':'https://www.miniplay.com/embed/draw-climber','93':'https://www.miniplay.com/embed/shot-trigger','168':'https://www.miniplay.com/embed/blocky-snakes','266':'https://www.speedstars-online.com/play/speed-stars/','313':'https://play.gamepix.com/minesweeper-mania/embed?sid=20015'};
 const FNF_BLOB_DOCUMENT_IDS=new Set(['487','498','608','619','633','639','657','863']);
