@@ -1424,6 +1424,20 @@ for number in range(1, 4):
   elements.editor.addEventListener("blur", saveActiveFile);
   elements.editor.addEventListener("keyup", updateCursorPosition);
   elements.editor.addEventListener("click", updateCursorPosition);
+  elements.editor.addEventListener("wheel", (event) => {
+    if (!event.deltaY || event.ctrlKey) return;
+    const scale = event.deltaMode === 1 ? 24 : event.deltaMode === 2 ? window.innerHeight : 1;
+    const deltaY = event.deltaY * scale;
+    const deltaX = event.deltaX * scale;
+    const editor = elements.editor;
+    const canScrollEditor = editor.scrollHeight > editor.clientHeight + 1;
+    const atTop = editor.scrollTop <= 0;
+    const atBottom = editor.scrollTop + editor.clientHeight >= editor.scrollHeight - 1;
+    if (!canScrollEditor || (deltaY < 0 && atTop) || (deltaY > 0 && atBottom)) {
+      event.preventDefault();
+      window.scrollBy({ top: deltaY, left: deltaX, behavior: "auto" });
+    }
+  }, { passive: false });
   elements.editor.addEventListener("scroll", () => {
     elements.lineNumbers.scrollTop = elements.editor.scrollTop;
     syncEditorScroll();
