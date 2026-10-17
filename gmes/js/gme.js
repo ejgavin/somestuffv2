@@ -1,9 +1,11 @@
 const GAME_CDN_BASE='https://raw.esm.sh/gh/gn-math/html@main/';
 const COVER_CDN_BASE='https://raw.esm.sh/gh/freebuisness/covers@main/';
 const GAME_LIST_URL='https://raw.esm.sh/gh/freebuisness/assets@main/zones.json';
+const PINATA_HUNTER_4_SWF='https://data.gameflare.com/games/8331/COyseKUhPKCzaq.swf';
 const SUPPLEMENTAL_GAMES=[
   {id:'custom-subway-surfers',name:'Subway Surfers',url:'subway-surfers.html',sourceUrl:'https://raw.esm.sh/gh/OM2356/Subway-Surfers@main/SubwaySurfers.html',port:true,featured:false},
-  {id:'custom-polytrack',name:'PolyTrack',url:'polytrack.html',sourceUrl:'https://raw.esm.sh/gh/Yinnotayl/Polytrack@main/index.html',port:true,featured:false}
+  {id:'custom-polytrack',name:'PolyTrack',url:'polytrack.html',sourceUrl:'https://raw.esm.sh/gh/Yinnotayl/Polytrack@main/index.html',port:true,featured:false},
+  {id:'custom-pinata-hunter-4',name:'Pinata Hunter 4',url:'pinata-hunter-4.html',sourceUrl:PINATA_HUNTER_4_SWF,swfUrl:PINATA_HUNTER_4_SWF,port:true,featured:true}
 ];
 const DIRECT_GAME_FRAMES={'58':'https://1v1lolreloaded.com/index.html','88':'https://html5.gamedistribution.com/383ad09b92c7446b9113cccc29630517/?gd_sdk_referrer_url=https%3A%2F%2Fwww.fireboynwatergirl.com%2F%3Fid%3D2%26p%3Dgame','89':'https://html5.gamedistribution.com/f3a6e1ac0a77412289cbac47658b2b68/?gd_sdk_referrer_url=https%3A%2F%2Fwww.fireboynwatergirl.com%2F%3Fid%3D3%26p%3Dgame','86':'https://www.miniplay.com/embed/draw-climber','93':'https://www.miniplay.com/embed/shot-trigger','168':'https://www.miniplay.com/embed/blocky-snakes','266':'https://www.speedstars-online.com/play/speed-stars/','313':'https://play.gamepix.com/minesweeper-mania/embed?sid=20015'};
 const FNF_BLOB_DOCUMENT_IDS=new Set(['487','498','608','619','633','639','657','863']);
@@ -74,7 +76,11 @@ async function fetchGameList(){
   if(!Array.isArray(games))throw new Error('Catalog response was not a game list');
   return games;
 }
+function ruffleSwfDocument(swfUrl){
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><style>html,body,#ruffle-stage{width:100%;height:100%;margin:0;overflow:hidden;background:#101116}#ruffle-stage{position:fixed;inset:0}#ruffle-stage ruffle-player{display:block;width:100vw;height:100vh}#ruffle-status{position:fixed;inset:auto 0 12px;text-align:center;color:#ddd;font:14px system-ui,sans-serif;pointer-events:none}</style><script src="https://raw.esm.sh/gh/u-cvlassrom-y/google@main/ruffle.js"><\/script></head><body><div id="ruffle-stage"></div><div id="ruffle-status">Loading game…</div><script>(function(){var source=${JSON.stringify(String(swfUrl||''))},status=document.getElementById("ruffle-status"),host=document.getElementById("ruffle-stage");try{var api=window.RufflePlayer&&window.RufflePlayer.newest();if(!api)throw new Error("Ruffle did not start");var player=api.createPlayer();player.style.width="100vw";player.style.height="100vh";host.appendChild(player);Promise.resolve(player.ruffle().load({url:source})).then(function(){status.hidden=true}).catch(function(error){status.textContent="Could not load this SWF game";console.error("[Gmes Ruffle]",error)})}catch(error){status.textContent="Ruffle could not start";console.error("[Gmes Ruffle]",error)}})();<\/script></body></html>`;
+}
 async function fetchGameHtml(game,timeoutMs=7000){
+  if(game&&game.swfUrl)return ruffleSwfDocument(game.swfUrl);
   const source=new URL(rewriteHostedGameUrl(game.sourceUrl));
   source.searchParams.set('t',Date.now());
   return requestText(source.href,timeoutMs);
@@ -645,8 +651,8 @@ async function loadGames(){
       const cover=game.cover?resolveFeedUrl(game.cover,'{COVER_URL}',COVER_CDN_BASE):'';
       return {...game,id:String(game.id??index),url:fileName(listedSourceUrl)||String(game.id??index),sourceUrl,cover,port:Array.isArray(game.special)&&game.special.includes('port'),featured:Boolean(game.featured)||index<12};
     });
-    const supplemental=SUPPLEMENTAL_GAMES.filter(extra=>!normalized.some(game=>String(game.name||'').trim().toLowerCase()===extra.name.toLowerCase())).map(game=>({...game,id:String(game.id),url:String(game.url),port:true,featured:false}));
-    state.games=normalized.concat(supplemental).filter(game=>!isFilteredOutGame(game)&&!/^basketball legends$/i.test(String(game.name||'').trim()));
+    const supplemental=SUPPLEMENTAL_GAMES.filter(extra=>!normalized.some(game=>String(game.name||'').trim().toLowerCase()===extra.name.toLowerCase())).map(game=>({...game,id:String(game.id),url:String(game.url),port:Boolean(game.port),featured:Boolean(game.featured)}));
+    state.games=supplemental.concat(normalized).filter(game=>!isFilteredOutGame(game)&&!/^basketball legends$/i.test(String(game.name||'').trim()));
     applyFilters();
     var params=new URLSearchParams(location.search),testGame=params.get('testGame');
     if(testGame&&testGame.toLowerCase()==='all'){
@@ -662,7 +668,13 @@ async function loadGames(){
       else{document.documentElement.dataset.gameTestState='not-found';showToast('No game matched "'+testGame+'".')}
     }
   }catch(error){
-    state.games=[];
+    state.games=SUPPLEMENTAL_GAMES.map(game=>({...game,id:String(game.id),url:String(game.url),port:Boolean(game.port),featured:Boolean(game.featured)})).filter(game=>!isFilteredOutGame(game));
+    if(state.games.length){
+      applyFilters();
+      showToast('The full game list could not load. Added games are still available.');
+      console.error('[Games] Catalog load failed; showing added games',error);
+      return;
+    }
     grid.innerHTML='<div class="empty-state"><h3>Could not load the game list</h3><p>Check your connection, then try again.</p><button id="retryCatalog">Try again</button></div>';
     $('#retryCatalog').onclick=loadGames;
     $('#resultCount').textContent='';
