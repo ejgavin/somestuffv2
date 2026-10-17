@@ -1,13 +1,12 @@
 const GAME_CDN_BASE='https://raw.esm.sh/gh/gn-math/html@main/';
 const COVER_CDN_BASE='https://raw.esm.sh/gh/freebuisness/covers@main/';
 const GAME_LIST_URL='https://raw.esm.sh/gh/freebuisness/assets@main/zones.json';
-const PINATA_HUNTER_4_SWF='https://data.gameflare.com/games/8331/COyseKUhPKCzaq.swf';
 const SUPPLEMENTAL_GAMES=[
-  {id:'custom-subway-surfers',name:'Subway Surfers',url:'subway-surfers.html',sourceUrl:'https://raw.esm.sh/gh/RohanChacko/Subway-Surfers@master/game.html',port:true,featured:false},
-  {id:'custom-polytrack',name:'PolyTrack',url:'polytrack.html',sourceUrl:'https://raw.esm.sh/gh/Yinnotayl/Polytrack@main/index.html',port:true,featured:false},
-  {id:'custom-pinata-hunter-4',name:'Pinata Hunter 4',url:'pinata-hunter-4.html',sourceUrl:PINATA_HUNTER_4_SWF,swfUrl:PINATA_HUNTER_4_SWF,port:true,featured:false}
+  {id:'custom-polytrack',name:'PolyTrack',url:'polytrack.html',externalUrl:'https://app-polytrack.kodub.com/0.6.3/',externalSiteName:'PolyTrack',port:true,featured:false}
 ];
-const DEFERRED_GAME_NAMES=new Set(SUPPLEMENTAL_GAMES.map(game=>String(game.name||'').trim().toLowerCase()));
+const gameNameKey=value=>String(value||'').trim().toLowerCase().replace(/[^a-z0-9]/g,'');
+const REMOVED_GAME_NAMES=new Set(['subwaysurfers','pinatahunter4']);
+const DEFERRED_GAME_NAMES=new Set(SUPPLEMENTAL_GAMES.map(game=>gameNameKey(game.name)));
 const DIRECT_GAME_FRAMES={'58':'https://1v1lolreloaded.com/index.html','88':'https://html5.gamedistribution.com/383ad09b92c7446b9113cccc29630517/?gd_sdk_referrer_url=https%3A%2F%2Fwww.fireboynwatergirl.com%2F%3Fid%3D2%26p%3Dgame','89':'https://html5.gamedistribution.com/f3a6e1ac0a77412289cbac47658b2b68/?gd_sdk_referrer_url=https%3A%2F%2Fwww.fireboynwatergirl.com%2F%3Fid%3D3%26p%3Dgame','86':'https://www.miniplay.com/embed/draw-climber','93':'https://www.miniplay.com/embed/shot-trigger','168':'https://www.miniplay.com/embed/blocky-snakes','266':'https://www.speedstars-online.com/play/speed-stars/','313':'https://play.gamepix.com/minesweeper-mania/embed?sid=20015'};
 const FNF_BLOB_DOCUMENT_IDS=new Set(['487','498','608','619','633','639','657','863']);
 const state={games:[],filtered:[],filter:'all',view:'home',query:'',current:null};
@@ -646,16 +645,21 @@ async function loadGames(){
   grid.innerHTML='<div class="loading"><span class="loader"></span><p>Loading games…</p></div>';
   try{
     const raw=await fetchGameList();
-    const normalized=raw.filter(game=>game&&String(game.id)!=='-1'&&game.url&&game.name&&!isMinecraftGame(game)&&!isSoundboardGame(game)).map((game,index)=>{
+    const normalized=raw.filter(game=>game&&String(game.id)!=='-1'&&game.url&&game.name&&!REMOVED_GAME_NAMES.has(gameNameKey(game.name))&&!isMinecraftGame(game)&&!isSoundboardGame(game)).map((game,index)=>{
       const listedSourceUrl=resolveFeedUrl(game.url,'{HTML_URL}',GAME_CDN_BASE);
       const sourceUrl=canonicalGameSourceUrl(game,listedSourceUrl);
       const cover=game.cover?resolveFeedUrl(game.cover,'{COVER_URL}',COVER_CDN_BASE):'';
       return {...game,id:String(game.id??index),url:fileName(listedSourceUrl)||String(game.id??index),sourceUrl,cover,port:Array.isArray(game.special)&&game.special.includes('port'),featured:Boolean(game.featured)||index<12};
     });
-    const deferred=normalized.filter(game=>DEFERRED_GAME_NAMES.has(String(game.name||'').trim().toLowerCase())).map(game=>({...game,featured:false}));
-    const regular=normalized.filter(game=>!DEFERRED_GAME_NAMES.has(String(game.name||'').trim().toLowerCase()));
-    const supplemental=SUPPLEMENTAL_GAMES.filter(extra=>!normalized.some(game=>String(game.name||'').trim().toLowerCase()===extra.name.toLowerCase())).map(game=>({...game,id:String(game.id),url:String(game.url),port:Boolean(game.port),featured:false}));
-    state.games=regular.concat(deferred,supplemental).filter(game=>!isFilteredOutGame(game)&&!/^basketball legends$/i.test(String(game.name||'').trim()));
+    const deferred=normalized.filter(game=>DEFERRED_GAME_NAMES.has(gameNameKey(game.name)));
+    const regular=normalized.filter(game=>!DEFERRED_GAME_NAMES.has(gameNameKey(game.name)));
+    const supplemental=SUPPLEMENTAL_GAMES.map(extra=>{
+      const existing=deferred.find(game=>gameNameKey(game.name)===gameNameKey(extra.name));
+      const merged={...(existing||{}),...extra,id:String(extra.id),url:String(extra.url),port:Boolean(extra.port),featured:false};
+      if(merged.externalUrl)delete merged.sourceUrl;
+      return merged;
+    });
+    state.games=regular.concat(supplemental).filter(game=>!isFilteredOutGame(game)&&!/^basketball legends$/i.test(String(game.name||'').trim()));
     applyFilters();
     var params=new URLSearchParams(location.search),testGame=params.get('testGame');
     if(testGame&&testGame.toLowerCase()==='all'){
@@ -666,7 +670,7 @@ async function loadGames(){
       var value=testGame.toLowerCase();
       var exact=state.games.filter(function(game){return game.id.toLowerCase()===value||game.url.toLowerCase()===value||game.name.toLowerCase()===value});
       var matches=exact.length?exact:state.games.filter(function(game){return game.name.toLowerCase().indexOf(value)!==-1||game.url.toLowerCase().indexOf(value)!==-1});
-      if(matches.length===1){document.documentElement.dataset.gameTestState='opening';playGame(matches[0])}
+      if(matches.length===1){if(matches[0].externalUrl){document.documentElement.dataset.gameTestState='external';showToast('The official game opens on '+(matches[0].externalSiteName||'its official site')+'.')}else{document.documentElement.dataset.gameTestState='opening';playGame(matches[0])}}
       else if(matches.length>1){document.documentElement.dataset.gameTestState='ambiguous';showToast('More than one game matches "'+testGame+'". Use its game ID.')}
       else{document.documentElement.dataset.gameTestState='not-found';showToast('No game matched "'+testGame+'".')}
     }
@@ -695,11 +699,14 @@ function renderGames(){
     return;
   }
   grid.innerHTML=state.filtered.map(game=>{
-    const saved=isFavorite(game),kind=game.port?'Port':game.featured?'Featured':'Browser game';
-    return `<article class="gme-card" data-url="${escapeHtml(game.url)}"><button class="play-button" type="button" aria-label="Open ${escapeHtml(game.name)}"><span class="gme-image"><img src="${escapeHtml(game.cover||'')}" alt="" loading="lazy" onerror="this.parentElement.classList.add('cover-missing');this.remove()"><span class="cover-fallback" aria-hidden="true"></span><span class="play-overlay" aria-hidden="true">Open game</span></span><span class="gme-info"><span class="game-name">${escapeHtml(game.name)}</span><span class="game-kind">${kind}</span></span></button><button class="favorite-btn ${saved?'is-favorite':''}" type="button" data-favorite="${escapeHtml(game.url)}" aria-label="${saved?'Remove from favorites':'Add to favorites'}" aria-pressed="${saved}">${saved?'★':'☆'}</button></article>`;
+    const saved=isFavorite(game),externalSite=game.externalSiteName||'official site',kind=game.externalUrl?'Official · '+externalSite:game.port?'Port':game.featured?'Featured':'Browser game';
+    const openControl=game.externalUrl?`<a class="play-button" href="${escapeHtml(game.externalUrl)}" target="_blank" rel="noopener noreferrer" aria-label="Open ${escapeHtml(game.name)} on ${escapeHtml(externalSite)}">`:`<button class="play-button" type="button" aria-label="Open ${escapeHtml(game.name)}">`;
+    const closeControl=game.externalUrl?'</a>':'</button>';
+    return `<article class="gme-card" data-url="${escapeHtml(game.url)}">${openControl}<span class="gme-image"><img src="${escapeHtml(game.cover||'')}" alt="" loading="lazy" onerror="this.parentElement.classList.add('cover-missing');this.remove()"><span class="cover-fallback" aria-hidden="true"></span><span class="play-overlay" aria-hidden="true">${game.externalUrl?'Open '+escapeHtml(externalSite):'Open game'}</span></span><span class="gme-info"><span class="game-name">${escapeHtml(game.name)}</span><span class="game-kind">${kind}</span></span>${closeControl}<button class="favorite-btn ${saved?'is-favorite':''}" type="button" data-favorite="${escapeHtml(game.url)}" aria-label="${saved?'Remove from favorites':'Add to favorites'}" aria-pressed="${saved}">${saved?'★':'☆'}</button></article>`;
   }).join('');
   grid.querySelectorAll('.play-button').forEach(button=>button.addEventListener('click',()=>{
     const game=gameFromUrl(button.closest('.gme-card').dataset.url);
+    if(button.tagName==='A'){if(game)addRecent(game.url);return}
     if(game)playGame(game);
   }));
   grid.querySelectorAll('[data-favorite]').forEach(button=>button.addEventListener('click',event=>{
@@ -732,7 +739,7 @@ async function loadGameDocument(game){
     console.error('[Games]',error);
   }
 }
-function playGame(game){addRecent(game.url);state.current=game;$('#home').style.display='none';$('#fw').classList.add('on');$('#fw').setAttribute('aria-hidden','false');$('#viewerTitle').textContent=game.name;document.title='somestuffv2';loadGameDocument(game)}
+function playGame(game){if(game.externalUrl){addRecent(game.url);window.open(game.externalUrl,'_blank','noopener,noreferrer');return}addRecent(game.url);state.current=game;$('#home').style.display='none';$('#fw').classList.add('on');$('#fw').setAttribute('aria-hidden','false');$('#viewerTitle').textContent=game.name;document.title='somestuffv2';loadGameDocument(game)}
 function setImmersiveMode(enabled){var player=$('#fw'),button=$('#viewerFull');player.classList.toggle('immersive',enabled);button.setAttribute('aria-label',enabled?'Exit immersive view':'Expand game');button.title=enabled?'Exit immersive view':'Expand game';button.textContent=enabled?'⤢':'⛶'}
 function closeGame(){clearFrame();setImmersiveMode(false);state.current=null;$('#fw').classList.remove('on');$('#fw').setAttribute('aria-hidden','true');$('#home').style.display='block';$('#viewerTitle').textContent='Game';document.title='somestuffv2'}
 function updateView(view){state.view=view;state.filter='all';setActiveView(view);setActiveFilter('all');updateSection();applyFilters()}
@@ -872,7 +879,7 @@ async function inspectGame(game,timeoutMs){
   var slowGameId=String(game.id);if(['796','807'].indexOf(slowGameId)!==-1)probeTimeoutMs=Math.max(probeTimeoutMs,35000);if(slowGameId==='451')probeTimeoutMs=Math.max(probeTimeoutMs,40000);else if(slowGameId==='456')probeTimeoutMs=Math.max(probeTimeoutMs,35000);else if(slowGameId==='457')probeTimeoutMs=Math.max(probeTimeoutMs,27000);else if(slowGameId==='460')probeTimeoutMs=Math.max(probeTimeoutMs,65000);else if(slowGameId==='806')probeTimeoutMs=Math.max(probeTimeoutMs,60000);else if(slowGameId==='844')probeTimeoutMs=Math.max(probeTimeoutMs,35000);else if(slowGameId==='856')probeTimeoutMs=Math.max(probeTimeoutMs,45000);else if(slowGameId==='847')probeTimeoutMs=Math.max(probeTimeoutMs,65000);else if(['50','52','53'].indexOf(slowGameId)!==-1)probeTimeoutMs=Math.max(probeTimeoutMs,25000);
   if(/^(?:218|219|22\d|23[01])$/.test(String(game.id)))probeTimeoutMs=Math.max(probeTimeoutMs,18000);
   if(String(game.id)==='627')probeTimeoutMs=Math.max(probeTimeoutMs,12000);
-  if(game.iframeUrl||DIRECT_GAME_FRAMES[String(game.id)])return{id:game.id,name:game.name,url:game.url,status:'review',label:'External game frame; verify gameplay manually',signals:{loaded:false,canvas:0,media:0,players:0,images:0,graphics:0,interactive:0,textChars:0,loadEvent:false,timedOut:false},errors:[],failedResources:[],sourceMs:0,probeMs:0,elapsedMs:Date.now()-started,game:game};
+  if(game.externalUrl||game.iframeUrl||DIRECT_GAME_FRAMES[String(game.id)])return{id:game.id,name:game.name,url:game.url,status:'review',label:game.externalUrl?'Official game link; opens on '+(game.externalSiteName||'its official site'):'External game frame; verify gameplay manually',signals:{loaded:false,canvas:0,media:0,players:0,images:0,graphics:0,interactive:0,textChars:0,loadEvent:false,timedOut:false},errors:[],failedResources:[],sourceMs:0,probeMs:0,elapsedMs:Date.now()-started,game:game};
   try{
     var sourceStarted=Date.now(),source=await fetchGameHtml(game,Math.max(4500,Math.min(12000,timeoutMs)));sourceMs=Date.now()-sourceStarted;
     frame=document.createElement('iframe');frame.title='Audit: '+game.name;frame.setAttribute('aria-hidden','true');frame.style.cssText='position:fixed;left:0;top:0;width:960px;height:540px;border:0;opacity:0;pointer-events:none;z-index:9998;';
