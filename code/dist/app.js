@@ -76,6 +76,11 @@ for number in range(1, 4):
     resetButton: document.querySelector("#resetButton"),
     exampleSelect: document.querySelector("#exampleSelect"),
     toast: document.querySelector("#toast"),
+    renameDialog: document.querySelector("#renameDialog"),
+    renameDialogMessage: document.querySelector("#renameDialogMessage"),
+    renameFileInput: document.querySelector("#renameFileInput"),
+    cancelRenameButton: document.querySelector("#cancelRenameButton"),
+    confirmRenameButton: document.querySelector("#confirmRenameButton"),
     deleteDialog: document.querySelector("#deleteDialog"),
     deleteDialogMessage: document.querySelector("#deleteDialogMessage"),
     cancelDeleteButton: document.querySelector("#cancelDeleteButton"),
@@ -105,6 +110,7 @@ for number in range(1, 4):
   let activeJob = null;
   let nextJobId = 0;
   let toastTimer = null;
+  let pendingRenamePath = null;
   let pendingDeletePath = null;
   let canvasScene = [];
   let canvasQueue = [];
@@ -375,6 +381,13 @@ for number in range(1, 4):
       name.textContent = file.path.split("/").pop();
       openButton.append(icon, name);
       openButton.addEventListener("click", () => selectFile(file.path));
+      const renameButton = document.createElement("button");
+      renameButton.type = "button";
+      renameButton.className = "file-rename";
+      renameButton.textContent = "✎";
+      renameButton.title = `Rename ${file.path}`;
+      renameButton.setAttribute("aria-label", `Rename ${file.path}`);
+      renameButton.addEventListener("click", () => requestRenameProjectFile(file.path));
       const deleteButton = document.createElement("button");
       deleteButton.type = "button";
       deleteButton.className = "file-delete";
@@ -382,8 +395,90 @@ for number in range(1, 4):
       deleteButton.title = `Delete ${file.path}`;
       deleteButton.setAttribute("aria-label", `Delete ${file.path}`);
       deleteButton.addEventListener("click", () => requestDeleteProjectFile(file.path));
-      row.append(openButton, deleteButton);
+      row.append(openButton, renameButton, deleteButton);
       elements.fileList.append(row);
+    }
+  }
+
+  function requestRenameProjectFile(path) {
+    if (activeJob) return;
+    const file = projectFiles.get(path);
+    if (!file) return;
+    pendingRenamePath = path;
+    elements.renameDialogMessage.classList.remove("is-error");
+    elements.renameDialogMessage.textContent = `Rename “${path}”. The file will stay in the same folder.`;
+    elements.renameFileInput.value = path.split("/").pop();
+    elements.renameDialog.showModal();
+    elements.renameFileInput.focus();
+    elements.renameFileInput.select();
+  }
+
+  function confirmRenameProjectFile() {
+    if (activeJob) return;
+    const oldPath = pendingRenamePath;
+    const file = projectFiles.get(oldPath);
+    if (!oldPath || !file) {
+      elements.renameDialog.close();
+      return;
+    }
+    const name = elements.renameFileInput.value.trim();
+    if (!name || name === "." || name === ".." || name.includes("/") || name.includes("\\") || /[\u0000-\u001f\u007f]/.test(name)) {
+      elements.renameDialogMessage.textContent = "Enter a file name without a folder path.";
+      elements.renameDialogMessage.classList.add("is-error");
+      elements.renameFileInput.focus();
+      return;
+    }
+    const folder = oldPath.includes("/") ? oldPath.slice(0, oldPath.lastIndexOf("/") + 1) : "";
+    const newPath = normalizeProjectPath(`${folder}${name}`);
+    if (!newPath || newPath === oldPath) {
+      elements.renameDialog.close();
+      return;
+    }
+    if (projectFiles.has(newPath)) {
+      elements.renameDialogMessage.textContent = "A file with that name already exists.";
+      elements.renameDialogMessage.classList.add("is-error");
+      elements.renameFileInput.focus();
+      elements.renameFileInput.select();
+      return;
+    }
+    const oldLanguage = languageForPath(oldPath);
+    const newLanguage = languageForPath(newPath);
+    if (oldLanguage !== newLanguage || (file.kind === "asset" && newLanguage)) {
+      elements.renameDialogMessage.textContent = oldLanguage ? "Keep this file’s Python or Java extension." : "Keep this file as a non-code file.";
+      elements.renameDialogMessage.classList.add("is-error");
+      elements.renameFileInput.focus();
+      elements.renameFileInput.select();
+      return;
+    }
+
+    const wasActive = activePath === oldPath;
+    if (wasActive) {
+      clearTimeout(fileSaveTimer);
+      fileSaveTimer = null;
+      if (file.kind === "text") file.text = elements.editor.value;
+    }
+    const renamedFile = { ...file, path: newPath };
+    projectFiles.delete(oldPath);
+    projectFiles.set(newPath, renamedFile);
+    if (activePaths[activeLanguage] === oldPath) activePaths[activeLanguage] = newPath;
+    if (activeCodePath === oldPath) activeCodePath = newPath;
+    else if (!projectFiles.has(activeCodePath) || !isSourceFile(activeCodePath)) activeCodePath = findMainFile(activeLanguage);
+    localStorage.setItem(activePathStorageKeys[activeLanguage], activePaths[activeLanguage]);
+    if (wasActive) {
+      activePath = newPath;
+      loadActiveFile();
+    }
+    renderFileList();
+    elements.renameDialog.close();
+    void (async () => {
+      await removePersistedProjectFile(file);
+      await persistProjectFile(renamedFile);
+    })();
+    showToast(`Renamed to ${newPath}.`);
+    if (wasActive && isSourceFile(newPath)) elements.editor.focus();
+    else {
+      const renamedRow = [...elements.fileList.querySelectorAll(".file-row")].find((row) => row.title === newPath);
+      renamedRow?.querySelector(".file-open")?.focus();
     }
   }
 
@@ -1536,6 +1631,23 @@ for number in range(1, 4):
     elements.editor.focus();
   });
   elements.addFileButton.addEventListener("click", openNewFileForm);
+  elements.cancelRenameButton.addEventListener("click", () => elements.renameDialog.close());
+  elements.confirmRenameButton.addEventListener("click", confirmRenameProjectFile);
+  elements.renameFileInput.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      confirmRenameProjectFile();
+    }
+  });
+  elements.renameFileInput.addEventListener("input", () => {
+    if (!pendingRenamePath) return;
+    elements.renameDialogMessage.textContent = "Rename “" + pendingRenamePath + "”. The file will stay in the same folder.";
+    elements.renameDialogMessage.classList.remove("is-error");
+  });
+  elements.renameDialog.addEventListener("close", () => { pendingRenamePath = null; });
+  elements.renameDialog.addEventListener("click", (event) => {
+    if (event.target === elements.renameDialog) elements.renameDialog.close();
+  });
   elements.cancelDeleteButton.addEventListener("click", () => elements.deleteDialog.close());
   elements.confirmDeleteButton.addEventListener("click", confirmDeleteProjectFile);
   elements.deleteDialog.addEventListener("close", () => { pendingDeletePath = null; });

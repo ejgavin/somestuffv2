@@ -8,8 +8,8 @@
     <title>Code Bench</title>
     <link rel="icon" href="./mark.svg" type="image/svg+xml" />
     <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
-    <link rel="stylesheet" href="./styles.css?v=15" />
-    <script src="./app.js?v=30" defer></script>
+    <link rel="stylesheet" href="./styles.css?v=17" />
+    <script src="./app.js?v=33" defer></script>
   </head>
   <body>
     <div class="page-shell">
@@ -152,6 +152,18 @@
         </section>
       </main>
     </div>
+    <dialog id="renameDialog" class="delete-dialog rename-dialog" aria-labelledby="renameDialogTitle" aria-describedby="renameDialogMessage">
+      <div class="delete-dialog-card">
+        <h2 id="renameDialogTitle">Rename file</h2>
+        <p id="renameDialogMessage" class="rename-dialog-message">Give this file a new name. It will stay in the same folder.</p>
+        <label class="rename-dialog-label" for="renameFileInput">New name</label>
+        <input id="renameFileInput" class="rename-dialog-input" type="text" autocomplete="off" spellcheck="false" />
+        <div class="delete-dialog-actions">
+          <button id="cancelRenameButton" class="delete-dialog-cancel" type="button">Cancel</button>
+          <button id="confirmRenameButton" class="rename-dialog-confirm" type="button">Rename</button>
+        </div>
+      </div>
+    </dialog>
     <dialog id="deleteDialog" class="delete-dialog" aria-labelledby="deleteDialogTitle" aria-describedby="deleteDialogMessage">
       <div class="delete-dialog-card">
         <h2 id="deleteDialogTitle">Delete file?</h2>

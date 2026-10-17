@@ -160,14 +160,17 @@ a { color: inherit; }
 .file-row:hover { background: #2a2d2e; }
 .file-row.is-active { background: #37373d; color: #fff; }
 .file-open { min-width: 0; min-height: 26px; flex: 1; padding: 3px 2px; display: flex; align-items: center; gap: 6px; overflow: hidden; border: 0; background: transparent; color: inherit; text-align: left; font: 11px var(--mono); }
-.file-open:focus-visible, .file-delete:focus-visible { outline: 1px solid #75beff; outline-offset: -1px; }
+.file-open:focus-visible, .file-rename:focus-visible, .file-delete:focus-visible { outline: 1px solid #75beff; outline-offset: -1px; }
 .file-row-icon { flex: 0 0 auto; color: #75beff; font: 11px var(--sans); }
 .file-row-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.file-delete { width: 24px; height: 24px; flex: 0 0 auto; border: 0; border-radius: 3px; background: transparent; color: #a7a7a7; font: 16px/1 var(--sans); opacity: 0; }
-.file-row.is-active .file-delete { opacity: .55; }
-.file-row:hover .file-delete, .file-row:focus-within .file-delete { opacity: 1; }
+.file-rename, .file-delete { width: 24px; height: 24px; flex: 0 0 auto; border: 0; border-radius: 3px; background: transparent; color: #a7a7a7; opacity: 0; }
+.file-rename { font: 15px/1 var(--sans); }
+.file-delete { font: 16px/1 var(--sans); }
+.file-row.is-active .file-rename, .file-row.is-active .file-delete { opacity: .55; }
+.file-row:hover .file-rename, .file-row:hover .file-delete, .file-row:focus-within .file-rename, .file-row:focus-within .file-delete { opacity: 1; }
+.file-rename:hover { background: #2a2d2e; color: #fff; }
 .file-delete:hover { background: #4a2525; color: #ffb4ab; }
-@media (hover: none) { .file-delete { opacity: 1; } }
+@media (hover: none) { .file-rename, .file-delete { opacity: 1; } }
 .new-file-form { padding: 7px; display: flex; gap: 4px; border-bottom: 1px solid #333; }
 .new-file-form[hidden] { display: none; }
 .new-file-form input { min-width: 0; width: 100%; height: 28px; padding: 3px 6px; border: 1px solid #505050; border-radius: 4px; background: #252526; color: #ddd; font: 11px var(--mono); }
@@ -285,6 +288,12 @@ a { color: inherit; }
 .delete-dialog-cancel:hover { background: var(--surface-muted); }
 .delete-dialog-confirm { border-color: #cf222e !important; background: #cf222e; color: #fff; }
 .delete-dialog-confirm:hover { background: #a40e26; }
+.rename-dialog-label { display: block; margin: -7px 0 6px; color: var(--muted); font-size: 12px; }
+.rename-dialog-message.is-error { color: #cf222e; }
+.rename-dialog-input { width: 100%; min-width: 0; height: 36px; margin-bottom: 18px; padding: 0 9px; border: 1px solid var(--line); border-radius: 5px; background: #fff; color: var(--ink); font: 12px var(--mono); }
+.rename-dialog-input:focus { outline: 2px solid rgba(9, 105, 218, .2); border-color: var(--blue); }
+.rename-dialog-confirm { border-color: var(--blue) !important; background: var(--blue); color: #fff; }
+.rename-dialog-confirm:hover { background: #0550ae; }
 
 @media (max-width: 980px) {
   .playground { height: auto; min-height: 0; }
