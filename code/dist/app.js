@@ -728,17 +728,11 @@ for number in range(1, 4):
     elements.packageToggle.hidden = !isPython;
     if (!isPython) closePackagePanel();
     if (isPython) {
-      setRuntimeMessage("Turtle drawings appear on the canvas.");
       setIdleStatus(pythonWorker ? "Python ready" : "Ready when you are");
     } else {
-      setRuntimeMessage("Java results appear in the console.");
       setIdleStatus(javaWorker ? "Java ready" : "Ready when you are");
     }
     updateCanvasNote();
-  }
-
-  function setRuntimeMessage(message) {
-    document.querySelector("#runtimeCaption").lastChild.textContent = ` ${message}`;
   }
 
   function setIdleStatus(message, hasError = false) {
