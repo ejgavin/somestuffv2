@@ -1,7 +1,15 @@
 const GAME_CDN_BASE='https://raw.esm.sh/gh/gn-math/html@main/';
 const COVER_CDN_BASE='https://raw.esm.sh/gh/freebuisness/covers@main/';
 const GAME_LIST_URL='https://raw.esm.sh/gh/freebuisness/assets@main/zones.json';
-const SUPPLEMENTAL_GAMES=[];
+const SUPPLEMENTAL_GAMES=[{
+  id:'blumgi-slime',
+  name:'Blumgi Slime',
+  url:'blumgi-slime.html',
+  sourceUrl:'https://raw.esm.sh/gh/Gaming-escape/Gaming-escape.github.io@main/public/assets/games/blumgi-slime/index.html',
+  cover:'https://raw.esm.sh/gh/Gaming-escape/Gaming-escape.github.io@main/public/assets/images/blumgislime.png',
+  port:false,
+  featured:false
+}];
 const gameNameKey=value=>String(value||'').trim().toLowerCase().replace(/[^a-z0-9]/g,'');
 const REMOVED_GAME_NAMES=new Set(['subwaysurfers','pinatahunter4','polytrack']);
 const DEFERRED_GAME_NAMES=new Set(SUPPLEMENTAL_GAMES.map(game=>gameNameKey(game.name)));
