@@ -2,6 +2,11 @@ const GAME_CDN_BASE='https://raw.esm.sh/gh/gn-math/html@main/';
 const COVER_CDN_BASE='https://raw.esm.sh/gh/freebuisness/covers@main/';
 const GAME_LIST_URL='https://raw.esm.sh/gh/freebuisness/assets@main/zones.json';
 const SUPPLEMENTAL_GAMES=[{
+  id:'polytrack-local',name:'PolyTrack',url:'polytrack-local.html',
+  sourceUrl:'https://raw.esm.sh/gh/Joe-The-Chicken/polytrack@main/index.html',
+  cover:'https://raw.esm.sh/gh/Gaming-escape/Gaming-escape.github.io@main/public/assets/images/polytrack.png',
+  port:false,featured:false
+},{
   id:'blumgi-slime',
   name:'Blumgi Slime',
   url:'blumgi-slime.html',
@@ -89,7 +94,14 @@ async function fetchGameHtml(game,timeoutMs=7000){
   if(game&&game.swfUrl)return ruffleSwfDocument(game.swfUrl);
   const source=new URL(rewriteHostedGameUrl(game.sourceUrl));
   source.searchParams.set('t',Date.now());
-  return requestText(source.href,timeoutMs);
+  let html=await requestText(source.href,timeoutMs);
+  if(String(game.id)==='polytrack-local'){
+    const root=new URL('.',game.sourceUrl).href;
+    const boot='var base='+JSON.stringify(root)+';var fetchNative=self.fetch.bind(self);self.fetch=function(url,options){return fetchNative(typeof url==="string"?new URL(url,base).href:url,options)};var xhrOpen=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(method,url){var args=Array.from(arguments);args[1]=new URL(url,base).href;return xhrOpen.apply(this,args)};var scripts=self.importScripts.bind(self);self.importScripts=function(){return scripts.apply(self,Array.from(arguments,function(url){return new URL(url,base).href}))};importScripts("simulation_worker.bundle.js");';
+    const shim='<script>(function(){var Original=window.Worker;window.Worker=function(url,options){if(String(url).indexOf("simulation_worker.bundle.js")!==-1){var blob=URL.createObjectURL(new Blob(['+JSON.stringify(boot)+'],{type:"text/javascript"}));return new Original(blob,options)}return new Original(url,options)};window.Worker.prototype=Original.prototype})();<'+ '/script>';
+    html=html.replace('</head>',shim+'</head>');
+  }
+  return html;
 }
 // YouTube Playables wrappers need a small standalone bridge outside YouTube.
 function standalonePlayables(gameFile){
