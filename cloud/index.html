@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src https:; connect-src https://browser.40-160-103-55.sslip.io; frame-src https://browser.40-160-103-55.sslip.io; base-uri 'none'; form-action 'none'; object-src 'none'">
+<title>Some Stuff · Cloud Gaming</title>
+<link rel="stylesheet" href="./style.css">
+<script src="./app.js" defer></script>
+</head>
+<body>
+<header class="topbar"><a class="brand" href="./"><span>Some Stuff<small>Cloud Gaming</small></span></a><span class="tag">POWERED BY CLOUDMOON</span><button id="logout" class="quiet" hidden>Log out</button></header>
+<main>
+<section class="intro"><span class="eyebrow">YOUR NEXT SESSION</span><h1>Less setup.<br>More play.</h1><p>Your games, streamed from the cloud.<br>Pick a title, grab a spot, and make it yours.</p><div class="features"><span>30-minute sessions</span><span>No installs</span><span>Play in your browser</span></div></section>
+<div id="notice" class="notice" role="alert" hidden></div>
+<section id="login-panel" class="login-layout">
+<form id="login-form" class="panel"><span class="eyebrow">WELCOME BACK</span><h2>Sign in to play</h2><p class="muted">Use your Cloudmoon email and password.</p><label for="email">Email address</label><input id="email" type="email" autocomplete="off" maxlength="254" required placeholder="you@example.com" spellcheck="false"><label for="password">Cloudmoon password</label><input id="password" type="password" autocomplete="off" maxlength="1024" required placeholder="Enter your password"><button class="primary wide" id="login-button" type="submit">Sign in <span aria-hidden="true">↗</span></button><p class="fine">Credentials are sent to the gateway for Cloudmoon sign-in. This page stores no credentials. Refreshing the page requires signing in again.</p></form>
+<aside class="setup"><span class="eyebrow">FIRST TIME HERE?</span><h2>One account. Ready to go.</h2><ol><li><span>01</span><div>Open Cloudmoon<p>Visit <a href="https://web.cloudmoonapp.com/" target="_blank" rel="noopener noreferrer">web.cloudmoonapp.com ↗</a>.</p></div></li><li><span>02</span><div>Sign in with Google<p>Create or open your Cloudmoon account using Google.</p></div></li><li><span>03</span><div>Set a password<p>Click your avatar, then set a password. Return here and sign in with that email and password.</p></div></li></ol></aside>
+</section>
+<section id="portal" hidden>
+<div class="section-heading"><div><span class="eyebrow">YOUR LIBRARY</span><h2>Find your next game</h2><p id="account" class="muted"></p></div><button id="refresh" class="quiet">Refresh library</button></div>
+<section class="session panel" aria-label="Session status"><div class="session-heading"><div><span id="state-badge" class="badge">Checking availability</span><h3 id="session-title">Getting your session status…</h3><p id="session-detail" class="muted" aria-live="polite"></p></div><div class="session-clock"><strong id="timer">30:00</strong><small id="timer-label">per session</small></div></div><div class="capacity"><span id="capacity-text">Checking capacity…</span><div id="slots" aria-hidden="true"></div></div><div class="session-actions"><button id="status-refresh" class="quiet">Check status</button><button id="end" class="danger" hidden>End session</button></div></section>
+<div id="player-shell" class="player-shell" hidden><div class="player-toolbar"><strong id="playing-title">Your game</strong><div><button id="reload" class="quiet">Reload game</button><button id="reconnect" class="quiet">Reconnect</button><button id="fullscreen" class="quiet">Fullscreen</button></div></div><div id="viewer" class="viewer"><p id="viewer-note" class="muted">Connecting to your game…</p></div><p class="fine player-tip">Reconnect opens a fresh viewer. Reload game restarts your selected game. Session time continues while reconnecting.</p></div>
+<div class="filters"><div class="search-wrap"><label class="sr-only" for="search">Search games</label><input id="search" type="search" placeholder="Search the library…" autocomplete="off"></div><div class="region"><label for="region">Region</label><select id="region"><option value="21">South America</option><option value="22">US West</option><option value="23" selected>US East</option><option value="3">Asia</option><option value="4">Europe</option></select></div></div>
+<div class="library-meta"><span id="game-count" aria-live="polite">Loading library…</span><span id="selection-hint">Select a game to join the queue</span></div><div id="games" class="games"></div><p id="empty" class="empty" hidden>No games match your search.</p>
+</section>
+</main>
+</body></html>
