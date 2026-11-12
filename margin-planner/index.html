@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; connect-src https://somestuffserver.koyeb.app; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-src https:; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="theme-color" content="#f0f5f8">
+  <title>Planner</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="sync.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to planner</a>
+  <div class="shell">
+    <aside class="sidebar">
+      <nav class="nav" aria-label="Planner views">
+        <button data-view="today" data-icon="sun">Today</button>
+        <button data-view="week" data-icon="week">Week</button>
+        <button data-view="month" data-icon="list">Month</button>
+        <button data-view="calendar" data-icon="calendar">Calendar</button>
+        <button data-view="all" data-icon="inbox">All work</button>
+      </nav>
+      <div class="class-nav">
+        <div class="nav-label">Classes<button class="icon quiet" data-action="class" data-icon="plus" title="Add class" aria-label="Add class"></button></div>
+        <nav id="classes" aria-label="Classes"></nav>
+      </div>
+      <div class="sidebar-bottom">
+        <button data-action="settings" data-icon="settings">Settings</button>
+      </div>
+    </aside>
+    <main id="main" tabindex="-1">
+      <header class="topbar">
+        <div class="top-actions">
+          <label class="search"><span data-icon="search" aria-hidden="true"></span><input id="search" type="search" placeholder="Search" aria-label="Search work"></label>
+          <button class="icon mobile-settings" data-action="settings" data-icon="settings" aria-label="Settings"></button>
+          <button class="primary" data-action="add" data-icon="plus"><span>Add work</span></button>
+        </div>
+      </header>
+      <div class="workspace">
+        <div id="storage-warning" class="notice" hidden>Changes aren’t saving. Export a backup in Settings.</div>
+        <section class="heading" aria-labelledby="page-title">
+          <div><p id="eyebrow"></p><h1 id="page-title">Today</h1></div>
+          <div id="date-nav" class="date-nav"></div>
+        </section>
+        <div class="layout" id="layout">
+          <section class="work" aria-label="Work">
+            <div class="filterbar">
+              <div class="filter-select">
+                <select id="kind-filter" aria-label="Filter by work type"></select>
+                <select id="subject-filter" aria-label="Filter by class"></select>
+                <select id="status-filter" aria-label="Filter by progress or priority">
+                  <option value="all">Any status</option><option value="open">Open</option><option value="done">Completed</option><option value="starred">Starred</option><option value="high">High priority</option>
+                </select>
+              </div>
+              <button id="clear-samples" class="text-button" data-action="clear-sample" hidden>Clear samples</button>
+            </div>
+            <div id="work-content"></div>
+          </section>
+          <aside class="rail" aria-label="Planner overview">
+            <div id="overview"></div>
+            <div id="widgets"></div>
+          </aside>
+        </div>
+      </div>
+    </main>
+  </div>
+  <dialog id="modal" aria-labelledby="modal-title"></dialog>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <input type="file" id="import-file" accept=".json,application/json" hidden>
+</body>
+</html>
