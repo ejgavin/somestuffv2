@@ -41,7 +41,7 @@ const monthShift = (key, n) => { const date = day(first(key)); date.setMonth(dat
 const weekStart = key => addDays(key, -((day(key).getDay() + 6) % 7));
 const days = (start,n) => Array.from({length:n}, (_,i) => addDays(start,i));
 const fmt = (key,options) => day(key).toLocaleDateString(undefined,options);
-const shortDate = key => fmt(key,{month:"short",day:"numeric"});
+const shortDate = key => fmt(key,{weekday:"short",month:"short",day:"numeric"});
 const longDate = key => fmt(key,{weekday:"long",month:"long",day:"numeric"});
 const monthName = key => fmt(key,{month:"long",year:"numeric"});
 const timeLabel = time => new Date("2000-01-01T" + time).toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit"});
@@ -268,7 +268,7 @@ function row(item, context = "") {
   const meta = [];
   if (record) meta.push(`<span>${dot(COLORS[record.color])}${escape(record.name)}</span>`);
   meta.push(`<span class="kind">${TYPES[item.type]}</span>`);
-  if (item.plan && item.plan !== item.due && context !== "planned") {
+  if (item.plan && item.plan !== item.due) {
     meta.push(`<span>${item.plan === today() ? "Work today" : `Work ${shortDate(item.plan)}`}</span>`);
   }
   if (item.due) {
@@ -282,7 +282,7 @@ function row(item, context = "") {
   if (item.priority !== "normal") meta.push(`<span class="${item.priority === "high" ? "urgent" : ""}">${item.priority === "high" ? "High priority" : "Low priority"}</span>`);
   if (item.minutes) meta.push(`<span>${item.minutes} min</span>`);
   if (item.steps.length) meta.push(`<span>${item.steps.filter(step => step.done).length}/${item.steps.length} steps</span>`);
-  if (item.done && view === "all") meta.push(`<span>Completed ${shortDate(item.done)}</span>`);
+  if (item.done && (view === "all" || context === "completed")) meta.push(`<span>Completed ${shortDate(item.done)}</span>`);
   const key = escape(item.id);
   return `<article class="row${item.done ? " is-done" : ""}">
     <button class="check" type="button" data-item="${key}" data-action="done" aria-pressed="${Boolean(item.done)}" aria-label="Complete ${escape(item.title)}" title="${item.done ? "Reopen" : "Complete"}"><span>${item.done ? icon("check") : ""}</span></button>
@@ -314,7 +314,7 @@ function renderDay(items) {
     (!item.due || item.due > anchor)) : [];
   const content = group("Overdue",past,{warn:true,context:"overdue"}) + group("Planned",planned,{context:"planned"}) +
     group(current ? "Due today" : "Due",due,{context:"due"}) + group("Unfinished plans",missed) +
-    group("Completed",dayItems.filter(item => item.done === anchor));
+    group("Completed",dayItems.filter(item => item.done === anchor),{context:"completed"});
   return content || emptyView("Nothing scheduled");
 }
 function emptyView(title) {
@@ -329,7 +329,7 @@ function renderPeriod(items) {
   const end = weekly ? addDays(start,7) : monthShift(start,1);
   const range = days(start,Math.round((day(end)-day(start))/MS));
   const content = range.map(key => group(key === today() ? `Today · ${longDate(key)}` : longDate(key),
-    items.filter(item => item.plan === key || item.due === key))).join("");
+    items.filter(item => item.done ? item.done === key : item.plan === key || item.due === key))).join("");
   return content || emptyView("Nothing scheduled");
 }
 function renderAll(items) {
@@ -337,14 +337,14 @@ function renderAll(items) {
   return (group("Overdue",open.filter(isLate),{warn:true,context:"overdue"}) +
     group("Dated work",open.filter(item => (item.due || item.plan) && !isLate(item))) +
     group("No date",open.filter(item => !item.due && !item.plan)) +
-    group("Completed",items.filter(item => item.done))) || emptyView("No work yet");
+    group("Completed",items.filter(item => item.done),{context:"completed"})) || emptyView("No work yet");
 }
 function renderCalendar(items) {
   const start = weekStart(first(anchor)), last = addDays(monthShift(anchor,1),-1);
   const count = Math.round((day(weekStart(last))-day(start))/MS) + 7;
   const headings = days(start,7).map(key => `<span>${fmt(key,{weekday:"short"})}</span>`).join("");
   const cells = days(start,count).map(key => {
-    const list = sortItems(items.filter(item => item.due === key || item.plan === key));
+    const list = sortItems(items.filter(item => item.done ? item.done === key : item.due === key || item.plan === key));
     const labels = list.slice(0,2).map(item => `<button class="cal-item${item.done ? " is-done" : ""}" style="--class-color:${colorOf(item)}" data-action="edit" data-item="${escape(item.id)}" title="${escape(item.title)}">${item.plan === key && item.due !== key ? "↳ " : ""}${escape(item.title)}</button>`).join("");
     const dots = list.slice(0,3).map(item => dot(colorOf(item))).join("");
     return `<div class="cal-day${first(key) !== first(anchor) ? " outside" : ""}${key === anchor ? " selected" : ""}">
@@ -352,7 +352,7 @@ function renderCalendar(items) {
       ${labels}${list.length > 2 ? `<button class="cal-more" data-action="cal-day" data-date="${key}">+${list.length-2} more</button>` : ""}
       <span class="cal-dots" aria-hidden="true">${dots}${list.length > 3 ? "+" : ""}</span></div>`;
   }).join("");
-  const selected = items.filter(item => item.due === anchor || item.plan === anchor);
+  const selected = items.filter(item => item.done ? item.done === anchor : item.due === anchor || item.plan === anchor);
   const add = `<button class="text-button" data-action="add">${icon("plus")} Add for this day</button>`;
   return `<div class="cal"><div class="cal-head">${headings}</div><div class="cal-grid">${cells}</div></div>
     <p class="cal-key">↳ Planned</p>
