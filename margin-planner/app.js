@@ -337,7 +337,7 @@ function renderAll(items) {
   return (group("Overdue",open.filter(isLate),{warn:true,context:"overdue"}) +
     group("Dated work",open.filter(item => (item.due || item.plan) && !isLate(item))) +
     group("No date",open.filter(item => !item.due && !item.plan)) +
-    group("Completed",items.filter(item => item.done),{context:"completed"})) || emptyView("No work yet");
+    group("Completed",items.filter(item => item.done === today()),{context:"completed"})) || emptyView("No work yet");
 }
 function renderCalendar(items) {
   const start = weekStart(first(anchor)), last = addDays(monthShift(anchor,1),-1);
