@@ -85,6 +85,10 @@ h1 { font: 400 clamp(47px,5vw,61px)/.98 var(--serif); letter-spacing:-.035em; ov
 .date-nav { display:flex; align-items:center; gap:4px; min-height:38px; }
 .date-nav .icon { border:1px solid transparent; }
 .date-nav .icon:hover { background:var(--soft); }
+.view-toggle { display:inline-flex; gap:2px; padding:3px; border:1px solid var(--line); border-radius:7px; }
+.view-toggle button { min-height:30px; padding:4px 9px; border-radius:5px; color:var(--muted); font-size:12px; }
+.view-toggle button[aria-pressed="true"] { color:var(--ink); background:var(--soft); font-weight:650; }
+
 .layout { display:grid; grid-template-columns:minmax(0,1fr) minmax(220px,264px); gap:32px; align-items:start; }
 .layout.calendar-layout { grid-template-columns:minmax(0,1fr); }
 .calendar-layout .rail { display:none; }

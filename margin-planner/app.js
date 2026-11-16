@@ -195,6 +195,7 @@ const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 let pageAnimation;
 let view = Object.hasOwn(TITLES,location.hash.slice(1)) ? location.hash.slice(1) : "today";
 let anchor = today(), subject = "all", kind = "all", status = "all", query = "";
+let allGrouping = "date";
 let shownToday = today();
 let toastTimer, undo;
 let dialogOrigin;
@@ -268,14 +269,13 @@ function row(item, context = "") {
   const meta = [];
   if (record) meta.push(`<span>${dot(COLORS[record.color])}${escape(record.name)}</span>`);
   meta.push(`<span class="kind">${TYPES[item.type]}</span>`);
-  if (item.plan && item.plan !== item.due) {
-    meta.push(`<span>${item.plan === today() ? "Work today" : `Work ${shortDate(item.plan)}`}</span>`);
+  if (item.plan) {
+    meta.push(`<span>Work ${shortDate(item.plan)}</span>`);
   }
   if (item.due) {
     const overdue = isLate(item);
-    const label = context === "due" ? "" :
-      overdue ? `${context === "overdue" ? "" : "Overdue · "}${shortDate(item.due)}` :
-      item.due === today() ? "Due today" : `Due ${shortDate(item.due)}`;
+    const label = overdue ? `${context === "overdue" ? "" : "Overdue · "}${shortDate(item.due)}` :
+      `Due ${shortDate(item.due)}`;
     const dueInfo = [label,item.time && timeLabel(item.time)].filter(Boolean).join(" · ");
     if (dueInfo) meta.push(`<span class="${overdue ? "urgent" : ""}">${dueInfo}</span>`);
   }
@@ -333,11 +333,19 @@ function renderPeriod(items) {
   return content || emptyView("Nothing scheduled");
 }
 function renderAll(items) {
-  const open = items.filter(item => !item.done);
+  const visible = items.filter(item => !item.done || item.done === today());
+  if (allGrouping === "class") {
+    const sections = state.classes.map(record =>
+      group(record.name,visible.filter(item => item.subject === record.id))
+    ).join("");
+    const unassigned = group("No class",visible.filter(item => !classOf(item)));
+    return sections + unassigned || emptyView("No work yet");
+  }
+  const open = visible.filter(item => !item.done);
   return (group("Overdue",open.filter(isLate),{warn:true,context:"overdue"}) +
     group("Dated work",open.filter(item => (item.due || item.plan) && !isLate(item))) +
     group("No date",open.filter(item => !item.due && !item.plan)) +
-    group("Completed",items.filter(item => item.done === today()),{context:"completed"})) || emptyView("No work yet");
+    group("Completed",visible.filter(item => item.done === today()),{context:"completed"})) || emptyView("No work yet");
 }
 function renderCalendar(items) {
   const start = weekStart(first(anchor)), last = addDays(monthShift(anchor,1),-1);
@@ -410,10 +418,14 @@ function render() {
   $("#layout").classList.toggle("calendar-layout",view === "calendar");
   const atCurrent = view === "week" ? weekStart(anchor) === weekStart(today()) :
     view === "month" ? first(anchor) === first(today()) : anchor === today();
-  $("#date-nav").innerHTML = view === "all" ? "" :
-    (atCurrent ? "" : '<button class="text-button" data-action="current">Today</button>') +
-    iconButton("Previous period","left",'data-action="previous"') +
-    iconButton("Next period","right",'data-action="next"');
+  $("#date-nav").innerHTML = view === "all"
+    ? `<div class="view-toggle" aria-label="All work layout">
+        <button type="button" data-action="all-group" data-group="date" aria-pressed="${allGrouping === "date"}">By date</button>
+        <button type="button" data-action="all-group" data-group="class" aria-pressed="${allGrouping === "class"}">By class</button>
+      </div>`
+    : (atCurrent ? "" : '<button class="text-button" data-action="current">Today</button>') +
+      iconButton("Previous period","left",'data-action="previous"') +
+      iconButton("Next period","right",'data-action="next"');
   document.querySelectorAll(".nav button").forEach(button => {
     if (button.dataset.view === view) button.setAttribute("aria-current","page");
     else button.removeAttribute("aria-current");
@@ -699,6 +711,11 @@ document.addEventListener("click",event => {
   }
   const item = key && find(key);
   switch (action) {
+    case "all-group":
+      allGrouping = control.dataset.group === "class" ? "class" : "date";
+      render();
+      control.focus({preventScroll:true});
+      break;
     case "add": editWork(); break;
     case "edit": if (item) editWork(item); break;
     case "done": if (item) updateItem(item,"done",item.done ? "" : today(),item.done ? "Work reopened." : "Marked complete."); break;
