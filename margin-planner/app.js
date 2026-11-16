@@ -193,7 +193,7 @@ let state = load();
 const prefs = matchMedia("(prefers-color-scheme: dark)");
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 let pageAnimation;
-let view = Object.hasOwn(TITLES,location.hash.slice(1)) ? location.hash.slice(1) : "today";
+let view = "all";
 let anchor = today(), subject = "all", kind = "all", status = "all", query = "";
 let allGrouping = "date";
 try {
