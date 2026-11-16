@@ -196,6 +196,9 @@ let pageAnimation;
 let view = Object.hasOwn(TITLES,location.hash.slice(1)) ? location.hash.slice(1) : "today";
 let anchor = today(), subject = "all", kind = "all", status = "all", query = "";
 let allGrouping = "date";
+try {
+  allGrouping = localStorage.getItem("margin.all-work-layout.v1") === "class" ? "class" : "date";
+} catch { /* Use the date layout when browser storage is unavailable. */ }
 let shownToday = today();
 let toastTimer, undo;
 let dialogOrigin;
@@ -713,6 +716,8 @@ document.addEventListener("click",event => {
   switch (action) {
     case "all-group":
       allGrouping = control.dataset.group === "class" ? "class" : "date";
+      try { localStorage.setItem("margin.all-work-layout.v1",allGrouping); }
+      catch { /* Keep the selection for this session. */ }
       render();
       control.focus({preventScroll:true});
       break;
