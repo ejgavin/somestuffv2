@@ -289,7 +289,7 @@ function row(item, context = "") {
   const key = escape(item.id);
   return `<article class="row${item.done ? " is-done" : ""}">
     <button class="check" type="button" data-item="${key}" data-action="done" aria-pressed="${Boolean(item.done)}" aria-label="Complete ${escape(item.title)}" title="${item.done ? "Reopen" : "Complete"}"><span>${item.done ? icon("check") : ""}</span></button>
-    <button class="item-main" type="button" data-action="edit" data-item="${key}"><span class="item-name${!item.done && item.due === today() ? " due-today" : ""}">${escape(item.title)}</span><span class="meta">${meta.join("")}</span></button>
+    <button class="item-main" type="button" data-action="edit" data-item="${key}"><span class="item-name${!item.done && item.due && isLate(item) ? " overdue" : !item.done && item.due === today() ? " due-today" : ""}">${escape(item.title)}</span><span class="meta">${meta.join("")}</span></button>
     <button class="icon ${item.star ? "starred" : ""}" type="button" data-action="star" data-item="${key}" aria-pressed="${item.star}" aria-label="Star ${escape(item.title)}" title="${item.star ? "Unstar" : "Star as important"}">${icon("star")}</button>
     <button class="icon" type="button" data-action="plan" data-item="${key}" aria-pressed="${item.plan === today()}" aria-label="Work today on ${escape(item.title)}" title="${item.plan === today() ? "Remove from today’s plan" : "Plan to work today"}">${icon("bolt")}</button>
   </article>`;
