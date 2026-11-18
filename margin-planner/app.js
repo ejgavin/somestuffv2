@@ -7,7 +7,7 @@ const TYPES = {assignment:"Assignment", project:"Project", test:"Test", quiz:"Qu
 const FILTERS = {all:"All types",assignment:"Homework",assessments:"Tests & quizzes",project:"Projects",study:"Study",other:"Other"};
 const PALETTES = {mist:"Mist", sage:"Sage", lavender:"Lavender", sand:"Sand"};
 const DEFAULT_PALETTE = "mist";
-const COLORS = {green:"#63815a", blue:"#5d83ac", purple:"#9475a7", orange:"#b97b49", pink:"#b56a8a", teal:"#4c9087", gray:"#828780"};
+const COLORS = {green:"#63815a", blue:"#5d83ac", purple:"#9475a7", orange:"#b97b49", pink:"#b56a8a", teal:"#4c9087", red:"#bb625b", yellow:"#b19342", navy:"#465e83", lime:"#82954c", coral:"#cb7562", lavender:"#8b78ad", brown:"#8a6850", gray:"#828780"};
 const TITLES = {today:"Today", week:"This week", month:"This month", calendar:"Calendar", all:"All work"};
 const ICONS = {
   sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>',
@@ -289,7 +289,7 @@ function row(item, context = "") {
   const key = escape(item.id);
   return `<article class="row${item.done ? " is-done" : ""}">
     <button class="check" type="button" data-item="${key}" data-action="done" aria-pressed="${Boolean(item.done)}" aria-label="Complete ${escape(item.title)}" title="${item.done ? "Reopen" : "Complete"}"><span>${item.done ? icon("check") : ""}</span></button>
-    <button class="item-main" type="button" data-action="edit" data-item="${key}"><span class="item-name">${escape(item.title)}</span><span class="meta">${meta.join("")}</span></button>
+    <button class="item-main" type="button" data-action="edit" data-item="${key}"><span class="item-name${!item.done && item.due === today() ? " due-today" : ""}">${escape(item.title)}</span><span class="meta">${meta.join("")}</span></button>
     <button class="icon ${item.star ? "starred" : ""}" type="button" data-action="star" data-item="${key}" aria-pressed="${item.star}" aria-label="Star ${escape(item.title)}" title="${item.star ? "Unstar" : "Star as important"}">${icon("star")}</button>
     <button class="icon" type="button" data-action="plan" data-item="${key}" aria-pressed="${item.plan === today()}" aria-label="Work today on ${escape(item.title)}" title="${item.plan === today() ? "Remove from today’s plan" : "Plan to work today"}">${icon("bolt")}</button>
   </article>`;

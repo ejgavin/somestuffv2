@@ -23,18 +23,19 @@
   --accent-text: #fffefa;
   --selected: #dfe9df;
   --warning: #963f26;
+  --due-today: #a94f50;
   --warm: #f6e7d7;
   --shadow: 0 18px 55px #1d271f22;
   --body: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --serif: "Instrument Serif", Georgia, serif;
 }
-:root[data-palette="lavender"] { --canvas:#f6f3fa;--side:#eee9f5;--paper:#fffcff;--line:#e2d9eb;--soft:#f2ebf7;--accent:#553d69;--selected:#eae0f4; }
-:root[data-palette="sand"] { --canvas:#faf4ea;--side:#f4eadb;--paper:#fffcf7;--line:#e8dac8;--soft:#f7eee1;--accent:#64422d;--selected:#efe0cc; }
-:root[data-palette="mist"] { --canvas:#f0f5f8;--side:#e6eff4;--paper:#fcfeff;--line:#d5e2e9;--soft:#eaf1f5;--accent:#254a63;--selected:#dbeaf4; }
+:root[data-palette="lavender"] { --canvas:#f6f3fa;--side:#eee9f5;--paper:#fffcff;--line:#e2d9eb;--soft:#f2ebf7;--accent:#553d69;--selected:#eae0f4;--due-today:#a35460; }
+:root[data-palette="sand"] { --canvas:#faf4ea;--side:#f4eadb;--paper:#fffcf7;--line:#e8dac8;--soft:#f7eee1;--accent:#64422d;--selected:#efe0cc;--due-today:#a35645; }
+:root[data-palette="mist"] { --canvas:#f0f5f8;--side:#e6eff4;--paper:#fcfeff;--line:#d5e2e9;--soft:#eaf1f5;--accent:#254a63;--selected:#dbeaf4;--due-today:#a94f50; }
 :root[data-dark] {
   color-scheme: dark;
   --canvas:#1c211e;--side:#222923;--paper:#252d27;--ink:#f0f3e9;--muted:#b6c2b5;--line:#3e4b40;--soft:#303a31;
-  --accent:#bbd9c2;--accent-text:#19281f;--selected:#34483b;--warning:#ffb296;--warm:#4f382f;
+  --accent:#bbd9c2;--accent-text:#19281f;--selected:#34483b;--warning:#ffb296;--due-today:#e69a98;--warm:#4f382f;
   
 }
 *, *::before, *::after { box-sizing: border-box; }
@@ -111,6 +112,7 @@ h1 { font: 400 clamp(47px,5vw,61px)/.98 var(--serif); letter-spacing:-.035em; ov
 .check svg { width:12px; height:12px; }
 .item-main { display:block; padding:5px 2px; text-align:left; min-width:0; min-height:44px; border-radius:4px; }
 .item-name { display:block; font-weight:680; overflow-wrap:anywhere; }
+.item-name.due-today { color:var(--due-today); }
 .item-main:hover .item-name { text-decoration:underline; text-underline-offset:3px; }
 .is-done .item-name { text-decoration:line-through; color:var(--muted); }
 .meta { display:flex; align-items:center; gap:2px 12px; flex-wrap:wrap; overflow:hidden; color:var(--muted); font-size:11px; margin-top:3px; }
