@@ -8,7 +8,7 @@ const FILTERS = {all:"All types",assignment:"Homework",assessments:"Tests & quiz
 const PALETTES = {mist:"Mist", sage:"Sage", lavender:"Lavender", sand:"Sand"};
 const DEFAULT_PALETTE = "mist";
 const COLORS = {green:"#63815a", blue:"#5d83ac", purple:"#9475a7", orange:"#b97b49", pink:"#b56a8a", teal:"#4c9087", red:"#bb625b", yellow:"#b19342", navy:"#465e83", lime:"#82954c", coral:"#cb7562", lavender:"#8b78ad", brown:"#8a6850", gray:"#828780"};
-const TITLES = {today:"Today", week:"This week", month:"This month", calendar:"Calendar", all:"All work"};
+const TITLES = {today:"Today", week:"This week", month:"This month", calendar:"Calendar", priority:"Priority", all:"All work"};
 const ICONS = {
   sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>',
   week:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18m-12 0v11m6-11v11"/>',
@@ -297,7 +297,7 @@ function row(item, context = "") {
 function group(title,items,options = {}) {
   if (!items.length) return "";
   return `<section class="group"><header class="group-heading"><h2 class="${options.warn ? "danger" : ""}">${escape(title)}</h2></header>
-    <div class="group-body">${sortItems(items).map(item => row(item,options.context)).join("")}</div></section>`;
+    <div class="group-body">${(options.preserveOrder ? items : sortItems(items)).map(item => row(item,options.context)).join("")}</div></section>`;
 }
 function empty(title,action = "") {
   return `<div class="empty"><h2>${title}</h2>${action}</div>`;
@@ -334,6 +334,27 @@ function renderPeriod(items) {
   const content = range.map(key => group(key === today() ? `Today · ${longDate(key)}` : longDate(key),
     items.filter(item => item.done ? item.done === key : item.plan === key || item.due === key))).join("");
   return content || emptyView("Nothing scheduled");
+}
+function renderPriority(items) {
+  const open = items.filter(item => !item.done);
+  const now = today();
+  const dueRank = item => {
+    if (item.due) {
+      if (item.due < now) return 0;
+      if (item.due === now) return 1;
+      return 2;
+    }
+    return item.plan ? 3 : 4;
+  };
+  const ordered = [...open].sort((a,b) =>
+    dueRank(a) - dueRank(b) ||
+    ((a.due || a.plan || "9999-99-99").localeCompare(b.due || b.plan || "9999-99-99")) ||
+    Number(b.priority === "high") - Number(a.priority === "high") ||
+    Number(b.star) - Number(a.star) ||
+    Number(["test","quiz"].includes(b.type)) - Number(["test","quiz"].includes(a.type)) ||
+    (a.minutes || 0) - (b.minutes || 0) ||
+    a.title.localeCompare(b.title));
+  return group("Suggested order",ordered,{preserveOrder:true}) || emptyView("No open work");
 }
 function renderAll(items) {
   const visible = items.filter(item => !item.done || item.done === today());
@@ -421,7 +442,7 @@ function render() {
   $("#layout").classList.toggle("calendar-layout",view === "calendar");
   const atCurrent = view === "week" ? weekStart(anchor) === weekStart(today()) :
     view === "month" ? first(anchor) === first(today()) : anchor === today();
-  $("#date-nav").innerHTML = view === "all"
+  $("#date-nav").innerHTML = ["all","priority"].includes(view)
     ? `<div class="view-toggle" aria-label="All work layout">
         <button type="button" data-action="all-group" data-group="date" aria-pressed="${allGrouping === "date"}">By date</button>
         <button type="button" data-action="all-group" data-group="class" aria-pressed="${allGrouping === "class"}">By class</button>
@@ -439,7 +460,7 @@ function render() {
   $("#status-filter").value = status;
   const items = state.items.filter(matches);
   $("#work-content").innerHTML = view === "today" ? renderDay(items) : view === "all" ? renderAll(items) :
-    view === "calendar" ? renderCalendar(items) : renderPeriod(items);
+    view === "priority" ? renderPriority(items) : view === "calendar" ? renderCalendar(items) : renderPeriod(items);
   renderOverview();
   renderWidgets();
   $("#clear-samples").hidden = !state.items.some(item => item.sample);
