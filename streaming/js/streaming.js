@@ -550,22 +550,22 @@ function encodeBase64Url(value) {
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-function aetherUrl(item, seasonId, episodeId) {
+function atlanticUrl(item, seasonNumber, episodeNumber) {
   const route = item.media_type === "tv"
-    ? "/media/tmdb-tv-" + encodeURIComponent(item.id) + "/" + encodeURIComponent(seasonId) + "/" + encodeURIComponent(episodeId)
-    : "/media/tmdb-movie-" + encodeURIComponent(item.id);
-  const target = new URL(route, "https://beta.cinecat.eu");
+    ? "/watch/" + encodeURIComponent(item.id) + "/" + encodeURIComponent(seasonNumber) + "/" + encodeURIComponent(episodeNumber)
+    : "/watch/" + encodeURIComponent(item.id);
+  const target = new URL(route, "https://atlantic.bz");
   const encodedTarget = "b64." + encodeBase64Url(target.href);
   return NEXUS_EMBED + "?restrict=" + encodeURIComponent(encodedTarget) + "&restrict_label=url&codec=nx1#" + encodedTarget;
 }
 
-function openPlayer(item, seasonNumber, episodeNumber, seasonId, episodeId) {
+function openPlayer(item, seasonNumber, episodeNumber) {
   const title = displayTitle(item);
   const playbackTitle = item.media_type === "tv"
     ? title + " · S" + seasonNumber + " E" + episodeNumber
     : title;
   document.getElementById("iframeTitle").textContent = playbackTitle;
-  playerFrame.src = aetherUrl(item, seasonId, episodeId);
+  playerFrame.src = atlanticUrl(item, seasonNumber, episodeNumber);
   playerOverlay.classList.add("open");
   playerOverlay.setAttribute("aria-hidden", "false");
   document.body.style.overflow = "hidden";
@@ -676,7 +676,7 @@ async function loadEpisodes(item, seasonNumber, activeButton) {
       button.append(number, details, arrow);
       button.addEventListener("click", () => {
         closeTVModal();
-        openPlayer(item, seasonNumber, episode.episode_number, data.id, episode.id);
+        openPlayer(item, seasonNumber, episode.episode_number);
       });
       episodeList.appendChild(button);
     });
