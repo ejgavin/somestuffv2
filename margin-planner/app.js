@@ -287,9 +287,13 @@ function row(item, context = "") {
   if (item.steps.length) meta.push(`<span>${item.steps.filter(step => step.done).length}/${item.steps.length} steps</span>`);
   if (item.done && (view === "all" || context === "completed")) meta.push(`<span>Completed ${shortDate(item.done)}</span>`);
   const key = escape(item.id);
+  const steps = item.steps.map((step,index) => `<label class="task-step${step.done ? " is-done" : ""}"><input type="checkbox" data-action="step" data-item="${key}" data-step="${index}" ${step.done ? "checked" : ""} aria-label="${step.done ? "Reopen" : "Complete"} step: ${escape(step.text)}"><span>${escape(step.text)}</span></label>`).join("");
   return `<article class="row${item.done ? " is-done" : ""}">
     <button class="check" type="button" data-item="${key}" data-action="done" aria-pressed="${Boolean(item.done)}" aria-label="Complete ${escape(item.title)}" title="${item.done ? "Reopen" : "Complete"}"><span>${item.done ? icon("check") : ""}</span></button>
-    <button class="item-main" type="button" data-action="edit" data-item="${key}"><span class="item-name${!item.done && item.due && isLate(item) ? " overdue" : !item.done && item.due === today() ? " due-today" : ""}">${escape(item.title)}</span><span class="meta">${meta.join("")}</span></button>
+    <div class="item-content">
+      <button class="item-main" type="button" data-action="edit" data-item="${key}"><span class="item-name${!item.done && item.due && isLate(item) ? " overdue" : !item.done && item.due === today() ? " due-today" : ""}">${escape(item.title)}</span><span class="meta">${meta.join("")}</span></button>
+      ${steps ? `<div class="task-steps">${steps}</div>` : ""}
+    </div>
     <button class="icon ${item.star ? "starred" : ""}" type="button" data-action="star" data-item="${key}" aria-pressed="${item.star}" aria-label="Star ${escape(item.title)}" title="${item.star ? "Unstar" : "Star as important"}">${icon("star")}</button>
     <button class="icon" type="button" data-action="plan" data-item="${key}" aria-pressed="${item.plan === today()}" aria-label="Work today on ${escape(item.title)}" title="${item.plan === today() ? "Remove from today’s plan" : "Plan to work today"}">${icon("bolt")}</button>
   </article>`;
@@ -426,7 +430,7 @@ function renderWidgets() {
 
 function render() {
   const active = document.activeElement;
-  const {action,item,date:activeDate} = active?.dataset || {};
+  const {action,item,date:activeDate,step:activeStep} = active?.dataset || {};
   const hadWorkFocus = active && $("#work-content").contains(active);
   const hadOverviewFocus = active && $("#overview").contains(active);
   applyTheme();
@@ -468,8 +472,8 @@ function render() {
 
   if (!active?.isConnected && (hadWorkFocus || hadOverviewFocus)) {
     const root = hadWorkFocus ? $("#work-content") : $("#overview");
-    const candidates = [...root.querySelectorAll("button")];
-    const match = candidates.find(button => button.dataset.action === action && button.dataset.item === item && button.dataset.date === activeDate);
+    const candidates = [...root.querySelectorAll("button, input[data-action='step']")];
+    const match = candidates.find(button => button.dataset.action === action && button.dataset.item === item && button.dataset.date === activeDate && button.dataset.step === activeStep);
     (match || candidates[0] || $(".topbar [data-action='add']")).focus({preventScroll:true});
   } else if (active instanceof HTMLButtonElement && !active.isConnected && action) {
     preserveFocus(active);
@@ -724,6 +728,24 @@ function preserveFocus(button) {
 }
 
 let pendingImport;
+document.addEventListener("change",event => {
+  const control = event.target.closest?.('input[data-action="step"]');
+  if (!control) return;
+  const item = find(control.dataset.item);
+  const index = Number(control.dataset.step);
+  const step = item?.steps[index];
+  if (!step || !Number.isInteger(index)) return;
+  const previous = step.done;
+  const stepText = step.text;
+  step.done = control.checked;
+  item.sample = false;
+  save();
+  render();
+  announce(step.done ? "Step completed." : "Step reopened.",() => {
+    const current = find(item.id);
+    if (current?.steps[index]?.text === stepText) current.steps[index].done = previous;
+  });
+});
 document.addEventListener("click",event => {
   const control = event.target.closest("button[data-action], [data-view]");
   if (!control) return;

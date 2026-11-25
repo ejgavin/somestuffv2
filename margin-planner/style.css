@@ -103,7 +103,7 @@ h1 { font: 400 clamp(47px,5vw,61px)/.98 var(--serif); letter-spacing:-.035em; ov
 .group-heading h2 { font-size:14px; font-weight:680; display:flex; gap:7px; align-items:center; }
 .group-heading .danger svg { width:15px; height:15px; }
 
-.row { min-width:0; display:grid; align-items:center; grid-template-columns:35px minmax(0,1fr) 32px 32px; gap:4px; min-height:58px; padding:5px 0; }
+.row { min-width:0; display:grid; align-items:start; grid-template-columns:35px minmax(0,1fr) 32px 32px; gap:4px; min-height:58px; padding:5px 0; }
 .row { border-bottom:1px solid var(--line); }
 .row:hover { background:color-mix(in srgb,var(--soft) 45%,transparent); }
 .check { width:32px; min-height:36px; display:grid; place-items:center; border-radius:6px; }
@@ -111,7 +111,15 @@ h1 { font: 400 clamp(47px,5vw,61px)/.98 var(--serif); letter-spacing:-.035em; ov
 .check:hover { background:var(--selected); }
 .check[aria-pressed="true"] span { color:var(--accent-text); background:var(--accent); border-color:var(--accent); }
 .check svg { width:12px; height:12px; }
-.item-main { display:block; padding:5px 2px; text-align:left; min-width:0; min-height:44px; border-radius:4px; }
+.item-content { min-width:0; }
+.item-main { display:block; width:100%; padding:5px 2px; text-align:left; min-width:0; min-height:44px; border-radius:4px; }
+.check,.row .icon { align-self:start; margin-top:7px; }
+.task-steps { display:grid; gap:2px; margin:1px 2px 5px; }
+.task-step { display:flex; align-items:flex-start; gap:8px; min-width:0; padding:3px 2px; border-radius:4px; color:var(--text); font-size:12px; line-height:1.4; cursor:pointer; }
+.task-step:hover { background:var(--soft); }
+.task-step input { flex:0 0 auto; width:14px; height:14px; margin:1px 0 0; accent-color:var(--accent); cursor:pointer; }
+.task-step span { min-width:0; overflow-wrap:anywhere; }
+.task-step.is-done span { color:var(--muted); text-decoration:line-through; }
 .item-name { display:block; font-weight:680; overflow-wrap:anywhere; }
 .item-name.due-today { color:var(--due-today); }
 .item-name.overdue { color:var(--overdue-title); }
