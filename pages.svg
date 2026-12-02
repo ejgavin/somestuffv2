@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" style="position:fixed;inset:0;background:#0b1117">
+  <title>SomestuffV2 page launcher</title>
+  <foreignObject x="0" y="0" width="100%" height="100%">
+    <body xmlns="http://www.w3.org/1999/xhtml" style="margin:0;width:100%;height:100%;overflow:hidden;background:#0b1117;color:#edf2f5;font:14px/1.5 system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
+      <style>
+        *{box-sizing:border-box}#view{position:fixed;inset:0;width:100%;height:100%;border:0;background:#0b1117}#picker{min-height:100%;display:grid;place-items:center;padding:24px}.card{width:min(440px,100%);padding:28px;border:1px solid #293743;border-radius:16px;background:#111a23;box-shadow:0 24px 80px #0007}.brand{display:flex;align-items:center;gap:11px;color:#edf2f5;font-weight:700;letter-spacing:.03em}.mark{display:grid;place-items:center;width:38px;height:38px;border-radius:11px;background:#17382f;color:#79e0c3;font-size:20px}.eyebrow{margin:24px 0 5px;color:#79e0c3;font-size:10px;font-weight:700;letter-spacing:.14em;text-transform:uppercase}h1{margin:0;font-size:25px;letter-spacing:-.035em}p{margin:9px 0 20px;color:#91a0aa;font-size:13px}.row{display:flex;gap:9px}select,button{min-height:44px;border:1px solid #34444f;border-radius:9px;font:inherit}select{flex:1;min-width:0;padding:0 12px;background:#0b1117;color:#edf2f5}button{padding:0 18px;background:#79e0c3;color:#0b1715;font-weight:700;cursor:pointer}button:hover{background:#91ecd2}.hint{margin:14px 0 0;color:#71818b;font-size:11px}.hint code{color:#b5c6cf}#error{min-height:18px;margin-top:12px;color:#f19b9b;font-size:12px} [hidden]{display:none!important}
+      </style>
+      <main id="picker">
+        <section class="card" aria-labelledby="title">
+          <div class="brand"><span class="mark" aria-hidden="true">S</span><span>somestuffv2</span></div>
+          <div class="eyebrow">Page launcher</div>
+          <h1 id="title">Choose a page</h1>
+          <p>Open a SomestuffV2 page in this window.</p>
+          <form id="launch-form">
+            <div class="row">
+              <select id="page-select" aria-label="Choose a page">
+                <option value="gmes">Games</option>
+                <option value="poker">Poker</option>
+                <option value="cloud">Cloud gaming</option>
+                <option value="books">Books</option>
+                <option value="streaming">Streaming</option>
+                <option value="planner">Planner</option>
+                <option value="console">Console</option>
+                <option value="gamingtesting">Gaming test</option>
+                <option value="mc188">Minecraft</option>
+                <option value="code">Code</option>
+              </select>
+              <button type="submit">Open</button>
+            </div>
+          </form>
+          <p class="hint">Direct link: <code>pages.svg?page=gmes</code> (replace <code>gmes</code> with a page name).</p>
+          <div id="error" role="status" aria-live="polite"></div>
+        </section>
+      </main>
+      <iframe id="view" title="SomestuffV2 page" src="about:blank" allow="autoplay *; fullscreen *; clipboard-read *; clipboard-write *; gamepad *; picture-in-picture *" referrerpolicy="same-origin" hidden="hidden"></iframe>
+      <script type="application/ecmascript"><![CDATA[
+        (() => {
+          'use strict';
+          const routes = Object.freeze({
+            gmes: 'gmes/index.html', games: 'gmes/index.html',
+            poker: 'poker/index.html', cloud: 'cloud/index.html',
+            books: 'books/index.html', streaming: 'streaming/index.html',
+            planner: 'margin-planner/index.html', 'margin-planner': 'margin-planner/index.html',
+            console: 'console/index.html', gamingtesting: 'gamingtesting/index.html',
+            mc188: 'mc188/index.html', minecraft: 'mc188/index.html',
+            code: 'code/dist/index.html'
+          });
+          const params = new URLSearchParams(location.search);
+          const picker = document.getElementById('picker');
+          const select = document.getElementById('page-select');
+          const form = document.getElementById('launch-form');
+          const frame = document.getElementById('view');
+          const error = document.getElementById('error');
+
+          function launch(value, updateAddress) {
+            const key = String(value || '').trim().toLowerCase();
+            const route = routes[key];
+            if (!route) {
+              picker.hidden = false;
+              frame.hidden = true;
+              error.textContent = 'Unknown page. Choose one from the list.';
+              return;
+            }
+            const destination = new URL(route, location.href);
+            params.forEach((item, name) => { if (name.toLowerCase() !== 'page') destination.searchParams.append(name, item); });
+            destination.hash = location.hash.slice(1);
+            frame.title = 'SomestuffV2 — ' + key;
+            frame.src = destination.href;
+            picker.hidden = true;
+            frame.hidden = false;
+            error.textContent = '';
+            if (updateAddress) {
+              const address = new URL(location.href);
+              address.searchParams.set('page', key);
+              history.replaceState(null, '', address.href);
+            }
+          }
+
+          const requested = params.get('page');
+          if (requested) {
+            const normalized = requested.trim().toLowerCase();
+            if (routes[normalized]) select.value = normalized === 'games' ? 'gmes' : normalized === 'margin-planner' ? 'planner' : normalized === 'minecraft' ? 'mc188' : normalized;
+            launch(requested, false);
+          }
+          form.addEventListener('submit', event => { event.preventDefault(); launch(select.value, true); });
+        })();
+      ]]></script>
+    </body>
+  </foreignObject>
+</svg>
