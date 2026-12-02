@@ -46,6 +46,7 @@
             mc188: 'mc188/index.html', minecraft: 'mc188/index.html',
             code: 'code/dist/index.html'
           });
+          const appOrigin = 'https://somestuffv2.netlify.app';
           const queryParams = new URLSearchParams(location.search);
           const fragmentParams = new URLSearchParams(location.hash.slice(1));
           const picker = document.getElementById('picker');
@@ -63,7 +64,7 @@
               error.textContent = 'Unknown page. Choose one from the list.';
               return;
             }
-            const destination = new URL(route, location.href);
+            const destination = new URL(route, appOrigin + '/');
             queryParams.forEach((item, name) => { if (name.toLowerCase() !== 'page') destination.searchParams.append(name, item); });
             if (fragmentParams.has('page')) {
               const forwardedHash = new URLSearchParams(fragmentParams);
