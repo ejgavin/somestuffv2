@@ -18,7 +18,7 @@ const SUPPLEMENTAL_GAMES=[{
   id:'nexus-svg',
   name:'Nexus',
   url:'nexus-svg',
-  iframeUrl:'https://cdn.jsdelivr.net/gh/ejgavin/Nexus@main/nexus-svg-cdn-experimental/live.svg?app=https%3A%2F%2Fsparkly-bunny-a6142a.netlify.app',
+  iframeUrl:'https://sparkly-bunny-a6142a.netlify.app/nexus-svg-cdn-experimental/live.svg',
   port:false,
   featured:true
 }];

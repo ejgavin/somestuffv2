@@ -29,7 +29,7 @@
               <button type="submit">Open</button>
             </div>
           </form>
-          <p class="hint">Direct link: <code>pages.svg#page=gmes</code> (replace <code>gmes</code> with a page name).</p>
+          <p class="hint">Direct link: <code>https://somestuffv2.netlify.app/pages.svg#page=gmes</code> (replace <code>gmes</code> with a page name).</p>
           <div id="error" role="status" aria-live="polite"></div>
         </section>
       </main>
