@@ -14,6 +14,13 @@ const SUPPLEMENTAL_GAMES=[{
   cover:'https://raw.esm.sh/gh/Gaming-escape/Gaming-escape.github.io@main/public/assets/images/blumgislime.png',
   port:false,
   featured:false
+},{
+  id:'nexus-svg',
+  name:'Nexus',
+  url:'nexus-svg',
+  iframeUrl:'https://cdn.jsdelivr.net/gh/ejgavin/Nexus@main/nexus-svg-cdn-experimental/live.svg?app=https%3A%2F%2Fsparkly-bunny-a6142a.netlify.app',
+  port:false,
+  featured:true
 }];
 const gameNameKey=value=>String(value||'').trim().toLowerCase().replace(/[^a-z0-9]/g,'');
 const REMOVED_GAME_NAMES=new Set(['subwaysurfers','pinatahunter4','polytrack']);
