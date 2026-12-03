@@ -29,14 +29,16 @@
               <button type="submit">Open</button>
             </div>
           </form>
-          <p class="hint">Direct link: <code>https://somestuffv2.netlify.app/pages.svg#page=gmes</code> (replace <code>gmes</code> with a page name).</p>
+          <p class="hint">Direct link: <code>https://cdn.jsdelivr.net/gh/ejgavin/somestuffv2@main/pages.svg#page=gmes</code> (replace <code>gmes</code> with a page name).</p>
+          <p class="hint">Progress and settings stay in this browser’s storage; jsDelivr serves the files but does not sync saves.</p>
           <div id="error" role="status" aria-live="polite"></div>
         </section>
       </main>
-      <iframe id="view" title="SomestuffV2 page" src="about:blank" allow="autoplay *; fullscreen *; clipboard-read *; clipboard-write *; gamepad *; picture-in-picture *" referrerpolicy="same-origin" hidden="hidden"></iframe>
+      <div id="loading" role="status" aria-live="polite" hidden="hidden" style="position:fixed;inset:0;display:grid;place-items:center;background:#0b1117;color:#91a0aa;font:14px system-ui,sans-serif">Fetching page from jsDelivr…</div>
       <script type="application/ecmascript"><![CDATA[
         (() => {
           'use strict';
+          const XHTML = 'http://www.w3.org/1999/xhtml';
           const routes = Object.freeze({
             gmes: 'gmes/index.html', games: 'gmes/index.html',
             poker: 'poker/index.html', cloud: 'cloud/index.html',
@@ -46,55 +48,256 @@
             mc188: 'mc188/index.html', minecraft: 'mc188/index.html',
             code: 'code/dist/index.html'
           });
-          const appOrigin = 'https://somestuffv2.netlify.app';
+          const packageBase = new URL('./', location.href);
           const queryParams = new URLSearchParams(location.search);
           const fragmentParams = new URLSearchParams(location.hash.slice(1));
           const picker = document.getElementById('picker');
           const select = document.getElementById('page-select');
           const form = document.getElementById('launch-form');
-          const frame = document.getElementById('view');
           const error = document.getElementById('error');
+          const loading = document.getElementById('loading');
+          const svgTitle = document.querySelector('svg > title');
+          let activePageUrl = null;
+          let activeHtml = null;
+          let activeHead = null;
+          let activeBody = null;
+          let createElementPatched = false;
 
-          function launch(value, updateAddress) {
+          function appQuery(source) {
+            const params = new URLSearchParams(source || '');
+            params.delete('page');
+            params.delete('_ssv2page');
+            params.delete('_ssv2path');
+            return params;
+          }
+
+          function cleanHash(hash) {
+            const raw = String(hash || '').replace(/^#/, '');
+            const params = new URLSearchParams(raw);
+            if (!params.has('page')) return raw;
+            params.delete('page');
+            return params.toString();
+          }
+
+          function setLauncherAddress(marker, value, params, hash, replace) {
+            const address = new URL(location.href);
+            const search = new URLSearchParams(params || '');
+            search.delete('page');
+            search.delete('_ssv2page');
+            search.delete('_ssv2path');
+            search.set(marker, value);
+            address.search = search.toString();
+            address.hash = hash ? '#' + hash : '';
+            const state = { somestuffv2: true };
+            state[marker] = value;
+            if (replace) history.replaceState(state, '', address.href);
+            else history.pushState(state, '', address.href);
+          }
+
+          function copyAttributes(from, to) {
+            for (const attribute of Array.from(from.attributes || [])) {
+              if (attribute.name.toLowerCase() !== 'xmlns') {
+                try { to.setAttribute(attribute.name, attribute.value); } catch (_) {}
+              }
+            }
+          }
+
+          function isExecutableScript(script) {
+            const type = (script.getAttribute('type') || '').trim().toLowerCase();
+            if (!type || type === 'module') return true;
+            return /^(text|application)\/(javascript|ecmascript|x-javascript)$/.test(type);
+          }
+
+          function patchHtmlDocument(htmlRoot, head, body) {
+            activeHtml = htmlRoot;
+            activeHead = head;
+            activeBody = body;
+            if (!createElementPatched) {
+              const originalCreateElement = document.createElement.bind(document);
+              try {
+                document.createElement = function (name, options) {
+                  if (typeof name === 'string') return document.createElementNS(XHTML, name, options);
+                  return originalCreateElement(name, options);
+                };
+                createElementPatched = true;
+              } catch (_) {}
+            }
+            try { Object.defineProperty(document, 'head', { configurable: true, get: () => activeHead }); } catch (_) {}
+            try { Object.defineProperty(document, 'body', { configurable: true, get: () => activeBody }); } catch (_) {}
+            try { Object.defineProperty(document, 'documentElement', { configurable: true, get: () => activeHtml }); } catch (_) {}
+          }
+
+          async function waitForScript(script, source) {
+            if (!source.hasAttribute('src')) return;
+            await new Promise(resolve => {
+              let settled = false;
+              const finish = () => {
+                if (settled) return;
+                settled = true;
+                clearTimeout(timer);
+                resolve();
+              };
+              const timer = setTimeout(finish, 30000);
+              script.addEventListener('load', finish, { once: true });
+              script.addEventListener('error', finish, { once: true });
+            });
+          }
+
+          async function mountFetchedHtml(source, pageUrl) {
+            const parsed = new DOMParser().parseFromString(source, 'text/html');
+            if (!parsed.body || !/<html[\s>]/i.test(source)) {
+              throw new Error('The CDN response was not an HTML page.');
+            }
+
+            const scriptSpecs = [];
+            for (const original of Array.from(parsed.querySelectorAll('script'))) {
+              if (!isExecutableScript(original)) continue;
+              const token = 'somestuffv2-script-' + scriptSpecs.length;
+              const placeholder = parsed.createElement('template');
+              placeholder.setAttribute('data-somestuffv2-script', token);
+              original.replaceWith(placeholder);
+              scriptSpecs.push({ source: original, token: token });
+            }
+
+            const head = document.createElementNS(XHTML, 'head');
+            const body = document.querySelector('body');
+            for (const attribute of Array.from(body.attributes)) {
+              if (attribute.name.toLowerCase() !== 'xmlns') body.removeAttribute(attribute.name);
+            }
+            copyAttributes(parsed.documentElement, body);
+            copyAttributes(parsed.body, body);
+
+            const base = document.createElementNS(XHTML, 'base');
+            base.setAttribute('href', pageUrl.href);
+            head.appendChild(base);
+            for (const node of Array.from(parsed.head.childNodes)) {
+              if (node.nodeType === 1 && node.localName.toLowerCase() === 'base') continue;
+              head.appendChild(document.importNode(node, true));
+            }
+            body.replaceChildren(head);
+            for (const node of Array.from(parsed.body.childNodes)) {
+              body.appendChild(document.importNode(node, true));
+            }
+
+            patchHtmlDocument(body, head, body);
+            activePageUrl = new URL(pageUrl.href);
+            const title = parsed.title || 'SomestuffV2';
+            if (svgTitle) svgTitle.textContent = title;
+
+            for (const spec of scriptSpecs) {
+              const placeholder = body.querySelector('template[data-somestuffv2-script="' + spec.token + '"]');
+              if (!placeholder) continue;
+              const runtime = document.createElement('script');
+              for (const attribute of Array.from(spec.source.attributes)) {
+                if (attribute.name.toLowerCase() !== 'src' && attribute.name.toLowerCase() !== 'async') {
+                  try { runtime.setAttribute(attribute.name, attribute.value); } catch (_) {}
+                }
+              }
+              runtime.async = false;
+              runtime.textContent = spec.source.textContent || '';
+              if (spec.source.hasAttribute('src')) {
+                runtime.setAttribute('src', new URL(spec.source.getAttribute('src'), pageUrl.href).href);
+              }
+              placeholder.replaceWith(runtime);
+              await waitForScript(runtime, spec.source);
+            }
+
+            document.dispatchEvent(new Event('DOMContentLoaded', { bubbles: true }));
+            window.dispatchEvent(new Event('load'));
+          }
+
+          function routeUrl(route, search, hash) {
+            const url = new URL(route, packageBase);
+            const params = appQuery(search);
+            url.search = params.toString();
+            url.hash = hash ? '#' + hash : '';
+            return url;
+          }
+
+          async function loadUrl(url, marker, markerValue, appParams, hash) {
+            picker.hidden = true;
+            loading.hidden = false;
+            error.textContent = '';
+            setLauncherAddress(marker, markerValue, appParams, hash, true);
+            const pageUrl = new URL(url.href);
+            pageUrl.hash = '';
+            try {
+              const response = await fetch(pageUrl.href, {
+                method: 'GET',
+                mode: 'same-origin',
+                credentials: 'same-origin',
+                cache: 'no-cache'
+              });
+              if (!response.ok) throw new Error('CDN returned HTTP ' + response.status + '.');
+              const source = await response.text();
+              await mountFetchedHtml(source, url);
+            } catch (cause) {
+              loading.hidden = true;
+              picker.hidden = false;
+              error.textContent = 'Could not load that page from jsDelivr. ' + (cause && cause.message ? cause.message : 'Please try again.');
+            }
+          }
+
+          function launch(value, hash) {
             const key = String(value || '').trim().toLowerCase();
             const route = routes[key];
             if (!route) {
               picker.hidden = false;
-              frame.hidden = true;
+              loading.hidden = true;
               error.textContent = 'Unknown page. Choose one from the list.';
               return;
             }
-            const destination = new URL(route, appOrigin + '/');
-            queryParams.forEach((item, name) => { if (name.toLowerCase() !== 'page') destination.searchParams.append(name, item); });
-            if (fragmentParams.has('page')) {
-              const forwardedHash = new URLSearchParams(fragmentParams);
-              forwardedHash.delete('page');
-              destination.hash = forwardedHash.toString();
-            } else {
-              destination.hash = location.hash.slice(1);
-            }
-            frame.title = 'SomestuffV2 — ' + key;
-            frame.src = destination.href;
-            picker.hidden = true;
-            frame.hidden = false;
-            error.textContent = '';
-            if (updateAddress) {
-              const address = new URL(location.href);
-              address.searchParams.delete('page');
-              const launchParams = new URLSearchParams();
-              launchParams.set('page', key);
-              address.hash = launchParams.toString();
-              history.replaceState(null, '', address.href);
-            }
+            const params = appQuery(location.search);
+            const destination = routeUrl(route, params.toString(), hash);
+            loadUrl(destination, '_ssv2page', key, params.toString(), hash);
           }
 
-          const requested = fragmentParams.get('page') || queryParams.get('page');
+          document.addEventListener('click', event => {
+            if (!activePageUrl || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+            const element = event.target && event.target.nodeType === 1 ? event.target : event.target && event.target.parentElement;
+            const link = element && element.closest ? element.closest('a[href]') : null;
+            if (!link || link.hasAttribute('download') || (link.target && link.target !== '_self')) return;
+            let destination;
+            try { destination = new URL(link.getAttribute('href'), activePageUrl.href); } catch (_) { return; }
+            if (destination.origin !== packageBase.origin || !destination.pathname.startsWith(packageBase.pathname)) return;
+            const path = destination.pathname.slice(packageBase.pathname.length);
+            const isPage = destination.pathname.endsWith('/') || /\.html?$/i.test(destination.pathname);
+            if (!isPage) return;
+            event.preventDefault();
+            if (destination.pathname === activePageUrl.pathname && destination.search === activePageUrl.search) {
+              if (destination.hash !== location.hash) location.hash = destination.hash;
+              return;
+            }
+            const nextPath = destination.pathname.endsWith('/') ? path + 'index.html' : path;
+            const params = appQuery(destination.search);
+            const address = new URL(location.href);
+            const nextSearch = new URLSearchParams(params);
+            nextSearch.set('_ssv2path', nextPath);
+            address.search = nextSearch.toString();
+            address.hash = destination.hash;
+            history.replaceState({ somestuffv2: true, _ssv2path: nextPath }, '', address.href);
+            location.reload();
+          }, true);
+
+          const requested = fragmentParams.get('page') || queryParams.get('_ssv2page') || queryParams.get('page');
           if (requested) {
             const normalized = requested.trim().toLowerCase();
             if (routes[normalized]) select.value = normalized === 'games' ? 'gmes' : normalized === 'margin-planner' ? 'planner' : normalized === 'minecraft' ? 'mc188' : normalized;
-            launch(requested, false);
+            launch(requested, cleanHash(location.hash));
+          } else if (queryParams.has('_ssv2path')) {
+            const savedPath = queryParams.get('_ssv2path');
+            const destination = new URL(savedPath, packageBase);
+            if (destination.origin === packageBase.origin && destination.pathname.startsWith(packageBase.pathname) && (/\.html?$/i.test(destination.pathname) || destination.pathname.endsWith('/'))) {
+              if (destination.pathname.endsWith('/')) destination.pathname += 'index.html';
+              const params = appQuery(location.search);
+              destination.search = params.toString();
+              destination.hash = location.hash;
+              loadUrl(destination, '_ssv2path', destination.pathname.slice(packageBase.pathname.length), params.toString(), location.hash.slice(1));
+            } else {
+              error.textContent = 'That saved page path is not valid.';
+            }
           }
-          form.addEventListener('submit', event => { event.preventDefault(); launch(select.value, true); });
+          form.addEventListener('submit', event => { event.preventDefault(); launch(select.value, ''); });
         })();
       ]]></script>
     </body>
