@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" style="position:fixed;inset:0;background:#0b1117">
+<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" style="position:fixed;inset:0;width:100vw;height:100vh;display:block;background:#0b1117">
   <title>SomestuffV2 page launcher</title>
   <foreignObject x="0" y="0" width="100%" height="100%">
     <body xmlns="http://www.w3.org/1999/xhtml" style="margin:0;width:100%;height:100%;overflow:hidden;background:#0b1117;color:#edf2f5;font:14px/1.5 system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
@@ -62,6 +62,72 @@
           let activeHead = null;
           let activeBody = null;
           let createElementPatched = false;
+          let htmlFragmentDocument = null;
+          let htmlFragmentTemplate = null;
+          let htmlDomPatched = false;
+
+          function htmlFragmentNodes(markup) {
+            if (!htmlFragmentDocument) {
+              htmlFragmentDocument = new DOMParser().parseFromString(
+                '<!doctype html><html><head></head><body></body></html>', 'text/html'
+              );
+              htmlFragmentTemplate = htmlFragmentDocument.createElement('template');
+            }
+            htmlFragmentTemplate.innerHTML = String(markup == null ? '' : markup);
+            return Array.from(htmlFragmentTemplate.content.childNodes, node => document.importNode(node, true));
+          }
+
+          function patchHtmlFragmentMethods() {
+            if (htmlDomPatched) return;
+            let owner = Element.prototype;
+            let innerHTML = null;
+            while (owner && !innerHTML) {
+              innerHTML = Object.getOwnPropertyDescriptor(owner, 'innerHTML');
+              if (!innerHTML) owner = Object.getPrototypeOf(owner);
+            }
+            if (!owner || !innerHTML || typeof innerHTML.set !== 'function') return;
+            try {
+              Object.defineProperty(owner, 'innerHTML', {
+                configurable: innerHTML.configurable,
+                enumerable: innerHTML.enumerable,
+                get: innerHTML.get,
+                set(value) {
+                  if (this.namespaceURI !== XHTML || this.ownerDocument === htmlFragmentDocument) {
+                    return innerHTML.set.call(this, value);
+                  }
+                  const nodes = htmlFragmentNodes(value);
+                  const target = this.localName === 'template' && this.content ? this.content : this;
+                  target.replaceChildren(...nodes);
+                }
+              });
+              const adjacent = Element.prototype.insertAdjacentHTML;
+              if (typeof adjacent === 'function') {
+                Object.defineProperty(Element.prototype, 'insertAdjacentHTML', {
+                  configurable: true,
+                  writable: true,
+                  value(position, markup) {
+                    if (this.namespaceURI !== XHTML || this.ownerDocument === htmlFragmentDocument) {
+                      return adjacent.call(this, position, markup);
+                    }
+                    const where = String(position).toLowerCase();
+                    if (!['beforebegin', 'afterbegin', 'beforeend', 'afterend'].includes(where)) {
+                      return adjacent.call(this, position, markup);
+                    }
+                    if ((where === 'beforebegin' || where === 'afterend') && !this.parentNode) {
+                      return adjacent.call(this, position, markup);
+                    }
+                    const fragment = document.createDocumentFragment();
+                    for (const node of htmlFragmentNodes(markup)) fragment.appendChild(node);
+                    if (where === 'beforebegin') this.parentNode.insertBefore(fragment, this);
+                    else if (where === 'afterbegin') this.insertBefore(fragment, this.firstChild);
+                    else if (where === 'beforeend') this.appendChild(fragment);
+                    else this.parentNode.insertBefore(fragment, this.nextSibling);
+                  }
+                });
+              }
+              htmlDomPatched = true;
+            } catch (_) {}
+          }
 
           function appQuery(source) {
             const params = new URLSearchParams(source || '');
@@ -112,6 +178,7 @@
             activeHtml = htmlRoot;
             activeHead = head;
             activeBody = body;
+            patchHtmlFragmentMethods();
             if (!createElementPatched) {
               const originalCreateElement = document.createElement.bind(document);
               try {

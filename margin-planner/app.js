@@ -490,9 +490,18 @@ function navigate(next, key = today(), keepSearch = false) {
   }
   history.replaceState(null,"","#" + view);
   render();
-  if (animate && !reducedMotion.matches) {
+  if (animate && !reducedMotion.matches && document.contentType === "text/html") {
     pageAnimation?.cancel();
-    pageAnimation = $("#work-content").animate([{opacity:0.6,transform:"translateY(3px)"},{opacity:1,transform:"translateY(0)"}],{duration:150,easing:"ease-out"});
+    try {
+      pageAnimation = $("#work-content").animate(
+        [{opacity:0.6,transform:"translateY(3px)"},{opacity:1,transform:"translateY(0)"}],
+        {duration:150,easing:"ease-out"}
+      );
+    } catch (_) {
+      // Some SVG-hosted XHTML documents expose Web Animations but cannot
+      // initialize an animation effect. Navigation itself should still work.
+      pageAnimation = null;
+    }
   }
 }
 
