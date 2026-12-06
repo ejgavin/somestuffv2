@@ -21,6 +21,7 @@
                 <option value="books">Books</option>
                 <option value="streaming">Streaming</option>
                 <option value="planner">Planner</option>
+                <option value="algebros">Algebros</option>
                 <option value="console">Console</option>
                 <option value="gamingtesting">Gaming test</option>
                 <option value="mc188">Minecraft</option>
@@ -44,6 +45,7 @@
             poker: 'poker/index.html', cloud: 'cloud/index.html',
             books: 'books/index.html', streaming: 'streaming/index.html',
             planner: 'margin-planner/index.html', 'margin-planner': 'margin-planner/index.html',
+            algebros: 'algebros/index.html',
             console: 'console/index.html', gamingtesting: 'gamingtesting/index.html',
             mc188: 'mc188/index.html', minecraft: 'mc188/index.html',
             code: 'code/dist/index.html'

@@ -1,0 +1,1413 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%">
+  <title>Octet Relay</title>
+  <foreignObject x="0" y="0" width="100%" height="100%">
+    <div xmlns="http://www.w3.org/1999/xhtml" id="app">
+      <style>
+        :root { --bg:#0d0f14; --panel:#141822; --panel2:#1b2030; --line:#252b3c; --text:#e9ecf5; --dim:#8c94aa; --accent:#6d8dff; --good:#3ecf8e; --warn:#f5b941; --bad:#ff6b6b; }
+        @media (prefers-color-scheme: light) {
+          :root { --bg:#f3f5fb; --panel:#ffffff; --panel2:#edf0f8; --line:#dde2ee; --text:#161a27; --dim:#66718a; --accent:#3b5bdb; --good:#12a05c; --warn:#c98a00; --bad:#d6336c; }
+        }
+        #app { position:relative; display:flex; flex-direction:column; height:100vh; font:14px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--text); }
+        #app * { box-sizing:border-box; }
+        #topbar { display:flex; align-items:center; gap:6px; padding:10px 12px; background:var(--panel); border-bottom:1px solid var(--line); }
+        .icon { width:34px; height:34px; display:grid; place-items:center; border:0; border-radius:10px; background:transparent; color:var(--dim); cursor:pointer; padding:0; }
+        .icon:hover { background:var(--panel2); color:var(--text); }
+        .icon:disabled { opacity:.35; cursor:default; background:transparent; color:var(--dim); }
+        .ic { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+        #omni { flex:1; display:flex; align-items:center; gap:8px; height:38px; padding:0 5px 0 14px; background:var(--bg); border:1px solid var(--line); border-radius:999px; color:var(--dim); transition:border-color .15s, box-shadow .15s; }
+        #omni:focus-within { border-color:var(--accent); box-shadow:0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); color:var(--text); }
+        #url { flex:1; min-width:0; background:transparent; border:0; outline:0; color:var(--text); font:inherit; }
+        #url::placeholder { color:var(--dim); }
+        #go { width:30px; height:30px; display:grid; place-items:center; border:0; border-radius:50%; background:var(--accent); color:#fff; cursor:pointer; padding:0; }
+        #go:hover { filter:brightness(1.1); }
+        #progress { height:2px; overflow:hidden; background:transparent; }
+        #progress i { display:block; width:30%; height:100%; background:var(--accent); transform:translateX(-100%); }
+        #progress.on i { animation:slide 1.1s infinite ease-in-out; }
+        @keyframes slide { 0% { transform:translateX(-100%); } 100% { transform:translateX(350%); } }
+        #stage { position:relative; flex:1; min-height:0; }
+        #view { position:absolute; inset:0; width:100%; height:100%; border:0; background:#fff; }
+        #home { position:absolute; inset:0; display:grid; place-items:center; padding:24px; background:radial-gradient(1100px 500px at 50% -10%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 70%), var(--bg); }
+        #home .card { max-width:520px; text-align:center; }
+        #home .logo { width:64px; height:64px; margin:0 auto 18px; border-radius:20px; display:grid; place-items:center; background:linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 40%, #ff7ad9)); color:#fff; box-shadow:0 10px 40px color-mix(in srgb, var(--accent) 35%, transparent); }
+        #home .logo .ic { width:30px; height:30px; stroke-width:2.2; }
+        #home h1 { margin:0 0 6px; font-size:26px; letter-spacing:-.02em; }
+        #home p { margin:0 0 20px; color:var(--dim); }
+        .chips { display:flex; flex-wrap:wrap; gap:8px; justify-content:center; }
+        .chip { padding:7px 14px; border:1px solid var(--line); border-radius:999px; background:var(--panel); color:var(--text); cursor:pointer; font:inherit; }
+        .chip:hover { border-color:var(--accent); }
+        #status { padding:5px 14px; font-size:12px; color:var(--dim); background:var(--panel); border-top:1px solid var(--line); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+        #notice { display:none; align-items:center; gap:12px; padding:9px 14px; background:color-mix(in srgb, var(--warn) 18%, var(--panel)); border-bottom:1px solid var(--line); font-size:13px; }
+        #notice button { margin-left:auto; padding:6px 12px; border:0; border-radius:8px; background:var(--accent); color:#fff; cursor:pointer; font:inherit; }
+
+        #hud { position:absolute; top:12px; right:12px; z-index:6; display:flex; flex-direction:column; align-items:flex-end; gap:6px; font-size:12px; transition:opacity .3s; }
+        #hud.idle { opacity:.55; }
+        #hud:hover { opacity:1; }
+        #hudPill { display:flex; align-items:center; gap:8px; padding:7px 12px; border:1px solid var(--line); border-radius:999px; background:color-mix(in srgb, var(--panel) 92%, transparent); color:var(--text); font:inherit; cursor:pointer; backdrop-filter:blur(8px); box-shadow:0 6px 24px rgba(0,0,0,.25); }
+        .dot { width:8px; height:8px; border-radius:50%; background:var(--dim); }
+        .dot.ok { background:var(--good); } .dot.busy { background:var(--accent); animation:pulse 1s infinite; } .dot.warn { background:var(--warn); animation:pulse 1s infinite; }
+        @keyframes pulse { 50% { opacity:.35; } }
+        #hudPanel { display:none; width:340px; max-height:320px; overflow:auto; padding:6px; border:1px solid var(--line); border-radius:14px; background:color-mix(in srgb, var(--panel) 96%, transparent); backdrop-filter:blur(8px); box-shadow:0 12px 40px rgba(0,0,0,.35); }
+        #hud.open #hudPanel { display:block; }
+        .row { display:flex; gap:8px; align-items:center; padding:5px 8px; border-radius:8px; }
+        .row:hover { background:var(--panel2); }
+        .tag { flex:none; width:58px; font-size:10px; text-transform:uppercase; letter-spacing:.06em; color:var(--dim); }
+        .tag.run { color:var(--accent); } .tag.wait { color:var(--warn); }
+        .row span.u { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text); }
+        .empty { padding:10px; color:var(--dim); text-align:center; }
+
+        #settings { display:none; position:absolute; top:58px; right:12px; z-index:7; width:310px; padding:14px; border:1px solid var(--line); border-radius:16px; background:var(--panel); box-shadow:0 16px 50px rgba(0,0,0,.4); }
+        #settings.open { display:block; }
+        #settings h3 { margin:0 0 10px; font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--dim); }
+        .opt { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:8px 0; }
+        .opt small { display:block; color:var(--dim); font-size:12px; }
+        .opt.disabled { opacity:.45; }
+        .switch { position:relative; flex:none; width:40px; height:22px; }
+        .switch input { position:absolute; inset:0; opacity:0; margin:0; cursor:pointer; z-index:1; }
+        .switch span { position:absolute; inset:0; border-radius:999px; background:var(--line); transition:background .15s; }
+        .switch span::before { content:""; position:absolute; top:3px; left:3px; width:16px; height:16px; border-radius:50%; background:#fff; transition:transform .15s; }
+        .switch input:checked + span { background:var(--accent); }
+        .switch input:checked + span::before { transform:translateX(18px); }
+        .info { margin-top:8px; padding-top:10px; border-top:1px solid var(--line); color:var(--dim); font-size:12px; word-break:break-all; }
+      </style>
+
+      <div id="topbar">
+        <button class="icon" id="back" title="Back" disabled="disabled"><svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
+        <button class="icon" id="fwd" title="Forward" disabled="disabled"><svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
+        <button class="icon" id="reload" title="Reload"><svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.4-5.7"/><path d="M20 4v5h-5"/></svg></button>
+        <div id="omni">
+          <svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+          <input id="url" placeholder="Enter an address" spellcheck="false" autocomplete="off" />
+          <button id="go" title="Go"><svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M13 6l6 6-6 6"/></svg></button>
+        </div>
+        <button class="icon" id="settingsBtn" title="Settings"><svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg></button>
+      </div>
+      <div id="progress"><i></i></div>
+      <div id="notice"><span id="noticeText"></span><button id="noticeBtn">Use this relay</button></div>
+
+      <div id="stage">
+        <iframe id="view" sandbox="allow-scripts"></iframe>
+        <div id="home">
+          <div class="card">
+            <div class="logo"><svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 7h12"/><path d="M13 4l3 3-3 3"/><path d="M20 17H8"/><path d="M11 14l-3 3 3 3"/></svg></div>
+            <h1>Octet Relay</h1>
+            <p>Type an address in the bar above. Pages and everything they load travel over a single octet-stream tunnel.</p>
+            <div class="chips">
+              <button class="chip" data-u="example.com">example.com</button>
+              <button class="chip" data-u="en.wikipedia.org">wikipedia</button>
+              <button class="chip" data-u="news.ycombinator.com">hacker news</button>
+            </div>
+          </div>
+        </div>
+        <div id="hud" class="idle">
+          <button id="hudPill"><span id="hudDot" class="dot"></span><span id="hudText">Not connected</span></button>
+          <div id="hudPanel"></div>
+        </div>
+        <div id="settings">
+          <h3>Settings</h3>
+          <div class="opt"><div>Run site scripts<small>Needed by most modern sites</small></div><label class="switch"><input type="checkbox" id="scripts" checked="checked" /><span></span></label></div>
+          <div class="opt" id="storeOpt"><div>Real storage<small>localStorage &amp; IndexedDB. Only when this file is served by your relay itself</small></div><label class="switch"><input type="checkbox" id="storage" /><span></span></label></div>
+          <div class="info"><div>Relay: <span id="infoServer"></span></div><div>Upload channel: <span id="infoMode">-</span></div></div>
+        </div>
+      </div>
+      <div id="status">Ready</div>
+    </div>
+  </foreignObject>
+
+  <script><![CDATA[
+(function () {
+  // ===================================================================
+  // Configuration.
+  // When this file is hosted on a CDN (jsDelivr etc.) the relay address is fixed
+  // here, so a crafted link can never point it at somebody else's server.
+  // Change it to wherever your relay lives (the folder where it is mounted).
+  // ===================================================================
+  var SERVERS = ['https://somestuffserver.koyeb.app/api/octet'];
+
+  var hash = new URLSearchParams((location.hash || '').slice(1));   // the hash never leaves the browser
+  var servedByHttp = location.protocol.indexOf('http') === 0;
+  var dev = servedByHttp && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+  var wanted = (hash.get('server') || '').replace(/\/+$/, '');
+  var SERVER, needConfirm = false;
+  var ownDir = location.pathname.replace(/\/[^\/]*$/, '');            // folder this file was served from
+  if (dev) SERVER = location.origin + ownDir;                          // local testing: talk to whoever served this file
+  else if (SERVERS.length) SERVER = SERVERS.indexOf(wanted) >= 0 ? wanted : SERVERS[0];
+  else if (wanted) { SERVER = wanted; needConfirm = !(servedByHttp && wanted.indexOf(location.origin) === 0); }
+  else SERVER = servedByHttp ? location.origin + ownDir : 'http://localhost:8080';
+  var SERVER_ORIGIN = 'http://localhost:8080';
+  try { var su = new URL(SERVER); if (!/^https?:$/.test(su.protocol)) throw 0; SERVER_ORIGIN = su.origin; SERVER = su.origin + su.pathname.replace(/\/+$/, ''); } catch (e) { SERVER = 'http://localhost:8080'; }
+  var SAME_ORIGIN = servedByHttp && SERVER_ORIGIN === location.origin;
+
+  var T = { PING: 0, REQ: 1, BODY: 2, END: 3, HEAD: 4, DATA: 5, DONE: 6, ERR: 7, WS_OPEN: 8, WS_OPENED: 9, WS_MSG: 10, WS_CLOSE: 11, STAT: 12 };
+  var enc = new TextEncoder(), dec = new TextDecoder();
+
+  function frame(type, id, payload) {
+    payload = payload || new Uint8Array(0);
+    var out = new Uint8Array(9 + payload.length), dv = new DataView(out.buffer);
+    out[0] = type; dv.setUint32(1, id); dv.setUint32(5, payload.length); out.set(payload, 9);
+    return out;
+  }
+  function join(list) {
+    var n = 0, i, o = 0;
+    for (i = 0; i < list.length; i++) n += list[i].length;
+    var out = new Uint8Array(n);
+    for (i = 0; i < list.length; i++) { out.set(list[i], o); o += list[i].length; }
+    return out;
+  }
+
+  // can this browser stream a request body? (Chrome additionally needs HTTP/2+; probed at runtime)
+  var STREAM_UP = (function () {
+    if (SERVER.indexOf('https:') !== 0) return false;   // plain http can never negotiate HTTP/2
+    try {
+      var dup = false;
+      var hasType = new Request('http://localhost/', { method: 'POST', body: new ReadableStream(), get duplex() { dup = true; return 'half'; } }).headers.has('Content-Type');
+      return dup && !hasType;
+    } catch (e) { return false; }
+  })();
+
+  // ===================================================================
+  // octet-stream tunnel
+  // ===================================================================
+  function Tunnel(server) {
+    this.server = server;
+    this.sid = Array.from(crypto.getRandomValues(new Uint8Array(16))).map(function (b) { return (b % 36).toString(36); }).join('');
+    this.nextId = 1;
+    this.pending = new Map();     // requests sent to the server, waiting for an answer
+    this.sockets = new Map();
+    this.waitq = [];              // requests waiting for a free lane (never dropped)
+    this.inflight = 0;
+    this.outbox = [];
+    this.flushing = false;
+    this.state = 'connecting';    // connecting | online | busy | offline
+    this.stat = null;             // the server's own queue report
+    this.mode = 'batch'; this.ctrl = null; this.ac = null;
+    this.buf = new Uint8Array(0);
+    this.listen();
+    this.startUp();
+  }
+  Tunnel.prototype.qs = function () {
+    return '?sid=' + this.sid;
+  };
+  Tunnel.prototype.listen = async function () {
+    var delay = 500;
+    for (;;) {
+      try {
+        var r = await fetch(this.server + '/down' + this.qs(), { cache: 'no-store' });
+        if (r.status === 429) { this.state = 'busy'; throw new Error('busy'); }   // the server is full: wait in line
+        if (!r.ok) throw new Error('down ' + r.status);
+        this.state = 'online'; delay = 500;
+        var rd = r.body.getReader();
+        for (;;) {
+          var x = await rd.read();
+          if (x.done) break;
+          this.feed(x.value);
+        }
+      } catch (e) { /* reconnect */ }
+      if (this.state !== 'busy') this.state = 'offline';
+      await new Promise(function (r) { setTimeout(r, this.state === 'busy' ? 3000 : delay); }.bind(this));
+      delay = Math.min(delay * 2, 8000);
+    }
+  };
+  Tunnel.prototype.feed = function (chunk) {
+    this.buf = join([this.buf, chunk]);
+    var off = 0, b = this.buf;
+    while (b.length - off >= 9) {
+      var dv = new DataView(b.buffer, b.byteOffset + off);
+      var type = b[off], id = dv.getUint32(1), len = dv.getUint32(5);
+      if (b.length - off < 9 + len) break;
+      var payload = b.slice(off + 9, off + 9 + len);
+      off += 9 + len;
+      this.on(type, id, payload);
+    }
+    this.buf = off ? b.slice(off) : b;
+  };
+  Tunnel.prototype.on = function (type, id, p) {
+    if (type === T.PING) { if (id === 0xFFFFFFFF) this.probeAck(); return; }
+    if (type === T.STAT) { try { this.stat = JSON.parse(dec.decode(p)); } catch (e) {} return; }
+    var k = this.sockets.get(id);
+    if (k) {
+      if (type === T.WS_OPENED) k.opened(JSON.parse(dec.decode(p)));
+      else if (type === T.WS_MSG) k.message(p[0] === 1, p.slice(1));
+      else if (type === T.WS_CLOSE) {
+        this.sockets.delete(id);
+        k.closed(p.length >= 2 ? (p[0] << 8) | p[1] : 1005, dec.decode(p.slice(2)));
+      } else if (type === T.ERR) { this.sockets.delete(id); k.failed(dec.decode(p)); }
+      return;
+    }
+    var s = this.pending.get(id);
+    if (!s) return;
+    if (type === T.HEAD) s.head = JSON.parse(dec.decode(p));
+    else if (type === T.DATA) s.chunks.push(p);
+    else if (type === T.DONE) {
+      this.pending.delete(id);
+      s.resolve({ status: s.head.status, headers: new Headers(s.head.headers), body: join(s.chunks) });
+    } else if (type === T.ERR) {
+      this.pending.delete(id);
+      s.reject(new Error(dec.decode(p)));
+    }
+  };
+
+  // requests: at most 20 in flight per tunnel, the rest wait in line here (and are shown in the UI)
+  Tunnel.prototype.request = function (method, url, headers, body) {
+    var self = this;
+    return new Promise(function (resolve, reject) {
+      self.waitq.push({ method: method, url: url, headers: headers || {}, body: body, resolve: resolve, reject: reject });
+      self.pump();
+    });
+  };
+  Tunnel.prototype.pump = function () {
+    var self = this;
+    while (this.inflight < 20 && this.waitq.length) {
+      (function (w) {
+        var id = self.nextId++;
+        self.inflight++;
+        self.pending.set(id, {
+          url: w.url, chunks: [],
+          resolve: function (v) { self.inflight--; w.resolve(v); self.pump(); },
+          reject: function (e) { self.inflight--; w.reject(e); self.pump(); }
+        });
+        var parts = [frame(T.REQ, id, enc.encode(JSON.stringify({ method: w.method, url: w.url, headers: w.headers })))];
+        if (w.body && w.body.length) parts.push(frame(T.BODY, id, w.body));
+        parts.push(frame(T.END, id));
+        self.sendUp(join(parts), id);
+      })(this.waitq.shift());
+    }
+  };
+
+  // Upstream: one long-lived octet-stream POST when the browser and network allow
+  // it, otherwise ordered, batched POSTs. Frames wait in the outbox until the mode
+  // is settled. Everything (requests, websocket frames) uses this single path.
+  Tunnel.prototype.startUp = function () {
+    var self = this;
+    if (!STREAM_UP) { this.mode = 'batch'; return; }
+    var ctrl, ac = new AbortController();
+    var body = new ReadableStream({ start: function (c) { ctrl = c; } });
+    this.mode = 'probing'; this.ctrl = ctrl; this.ac = ac;
+    ctrl.enqueue(frame(T.PING, 0xFFFFFFFF));
+    this.probeTimer = setTimeout(function () {
+      if (self.ac === ac && self.mode === 'probing') self.toBatch('no acknowledgement');
+    }, 4000);
+    this.keepTimer = setInterval(function () {
+      if (self.ac === ac && self.mode === 'stream') { try { ctrl.enqueue(frame(T.PING, 0)); } catch (e) {} }
+    }, 15000);
+    var ended = function (e) {
+      if (self.ac !== ac) return;
+      if (self.mode === 'probing') self.toBatch('stream rejected: ' + ((e && e.message) || 'closed'));
+      else { self.stopUp(); self.upFail('upstream stream ended'); self.startUp(); }
+    };
+    fetch(this.server + '/up' + this.qs(), {
+      method: 'POST', headers: { 'content-type': 'application/octet-stream' },
+      body: body, duplex: 'half', signal: ac.signal
+    }).then(function (r) { return r.arrayBuffer(); }).then(ended, ended);
+  };
+  Tunnel.prototype.stopUp = function () {
+    clearTimeout(this.probeTimer); clearInterval(this.keepTimer);
+    var ac = this.ac, ctrl = this.ctrl;
+    this.ac = null; this.ctrl = null;
+    try { if (ac) ac.abort(); } catch (e) {}
+    try { if (ctrl) ctrl.close(); } catch (e) {}
+  };
+  Tunnel.prototype.probeAck = function () {
+    if (this.mode !== 'probing') return;
+    clearTimeout(this.probeTimer);
+    this.mode = 'stream';
+    console.info('[relay] upstream: single octet-stream');
+    var q = this.outbox.splice(0);
+    for (var i = 0; i < q.length; i++) this.ctrl.enqueue(q[i].b);
+  };
+  Tunnel.prototype.toBatch = function (why) {
+    this.stopUp();
+    this.mode = 'batch';
+    console.info('[relay] upstream: batched posts (' + why + ')');
+    this.flushBatch();
+  };
+  Tunnel.prototype.upFail = function (msg, ids) {
+    var self = this, err = new Error(msg);
+    function one(id) {
+      var p = self.pending.get(id); if (p) { self.pending.delete(id); p.reject(err); }
+      var k = self.sockets.get(id); if (k) { self.sockets.delete(id); k.failed(msg); }
+    }
+    if (ids) ids.forEach(one);
+    else { Array.from(this.pending.keys()).forEach(one); Array.from(this.sockets.keys()).forEach(one); }
+  };
+  Tunnel.prototype.sendUp = function (bytes, id) {
+    if (this.mode === 'stream') {
+      try { this.ctrl.enqueue(bytes); } catch (e) { this.upFail('upstream closed'); }
+      return;
+    }
+    this.outbox.push({ b: bytes, id: id });
+    if (this.mode === 'batch') this.flushBatch();
+  };
+  Tunnel.prototype.flushBatch = function () {
+    var self = this;
+    if (this.flushing) return;
+    this.flushing = true;
+    (async function () {
+      while (self.outbox.length) {
+        var items = self.outbox.splice(0);
+        try {
+          var r = await fetch(self.server + '/up' + self.qs(), {
+            method: 'POST', headers: { 'content-type': 'application/octet-stream' },
+            body: join(items.map(function (x) { return x.b; }))
+          });
+          if (r.status === 429) {                       // server full: keep the work, try again shortly
+            self.state = 'busy';
+            self.outbox.unshift.apply(self.outbox, items);
+            await new Promise(function (res) { setTimeout(res, 3000); });
+            continue;
+          }
+          if (!r.ok) throw new Error('upstream channel ' + r.status);
+        } catch (e) {
+          self.upFail(String(e.message || e), items.map(function (x) { return x.id; }).filter(function (x) { return x != null; }));
+        }
+      }
+      self.flushing = false;
+    })();
+  };
+
+  var tunnel = null;
+  function connect() {
+    if (!tunnel) tunnel = new Tunnel(SERVER);
+    window.OctetRelay.tunnel = tunnel;
+  }
+
+  // ===================================================================
+  // tools shared by this window and every embedded page (serialized into it)
+  // must not reference anything outside their own body
+  // ===================================================================
+  // <tools>
+  function makeTools(get, cfg) {
+    var dec = new TextDecoder();
+    var cache = {}, mods = {}, inflight = {}, active = 0, waiters = [];
+    var map = (cfg && cfg.map) || {}, mapBase = (cfg && cfg.base) || 'http://localhost/';
+
+    function b64(bytes) {
+      var s = '', i, CH = 0x8000;
+      for (i = 0; i < bytes.length; i += CH) s += String.fromCharCode.apply(null, bytes.subarray(i, i + CH));
+      return btoa(s);
+    }
+    function mimeOf(res, fb) { return ((res.headers.get('content-type') || fb || '').split(';')[0] || fb || '').trim(); }
+
+    // ---- assets and css ----
+    function asset(url, kind, fallback) {
+      if (!cache[url]) cache[url] = get(url, kind).then(function (r) {
+        if (r.status >= 400 || r.body.length > 6291456) return '';
+        return 'data:' + mimeOf(r, fallback) + ';base64,' + b64(r.body);
+      }).catch(function () { return ''; });
+      return cache[url];
+    }
+    async function css(text, base, depth) {
+      depth = depth || 0;
+      var m, jobs = [], imports = [];
+      var impRe = /@import\s+(?:url\(\s*)?(['"]?)([^'")\s;]+)\1\s*\)?\s*([^;]*);/g;
+      while ((m = impRe.exec(text))) imports.push({ full: m[0], url: m[2], media: m[3].trim() });
+      if (depth < 3) {
+        imports.forEach(function (im) {
+          var abs; try { abs = new URL(im.url, base).href; } catch (e) { return; }
+          jobs.push(get(abs, 'style').then(async function (r) {
+            if (r.status >= 400) return;
+            var inner = await css(dec.decode(r.body), abs, depth + 1);
+            im.rep = im.media ? '@media ' + im.media + '{' + inner + '}' : inner;
+          }).catch(function () {}));
+        });
+      }
+      await Promise.all(jobs);
+      imports.forEach(function (im) { text = text.split(im.full).join(im.rep || ''); });
+      var urlRe = /url\(\s*(['"]?)([^)'"]+)\1\s*\)/g, pairs = [];
+      while ((m = urlRe.exec(text))) {
+        (function (full, raw) {
+          if (/^(data:|#|about:)/i.test(raw)) return;
+          var abs; try { abs = new URL(raw, base).href; } catch (e) { return; }
+          var kind = /\.(woff2?|ttf|otf|eot)(\?|#|$)/i.test(abs) ? 'font' : 'image';
+          pairs.push(asset(abs, kind, 'application/octet-stream').then(function (d) { return [full, d ? 'url("' + d + '")' : 'none']; }));
+        })(m[0], m[2]);
+      }
+      var res = await Promise.all(pairs);
+      res.forEach(function (p) { text = text.split(p[0]).join(p[1]); });
+      return text;
+    }
+
+    // ---- javascript: make the site see its own location, not about:srcdoc ----
+    var RULE1 = /\b(?:window|self|globalThis|document|top|parent|frames)\s*\.\s*location\b(?!\s*\()/g;
+    var RULE2 = /(?<![\w$.])location(?![\w$])(?!\s*[:(])/g;
+    function fixCode(s) { return s.replace(RULE1, '__rl').replace(RULE2, '__rl'); }
+    var KW = /^(return|typeof|instanceof|in|of|new|delete|void|throw|case|do|else|yield|await)$/;
+    function rewriteLoc(code) {
+      if (code.indexOf('location') < 0) return code;
+      var out = [], seg = '', i = 0, n = code.length, c, j, nx, ch;
+      var tpl = false, tbuf = '', stack = [], depth = 0, last = '', word = '';
+      function emit(s) { if (seg) { out.push(fixCode(seg)); seg = ''; } out.push(s); }
+      while (i < n) {
+        c = code.charAt(i);
+        if (tpl) {                                    // template literal text
+          if (c === '\\') { tbuf += code.substr(i, 2); i += 2; }
+          else if (c === '`') { tpl = false; emit(tbuf + '`'); tbuf = ''; i++; last = '"'; word = ''; }
+          else if (c === '$' && code.charAt(i + 1) === '{') { tpl = false; emit(tbuf + '${'); tbuf = ''; stack.push(depth); depth = 0; i += 2; last = '{'; word = ''; }
+          else { tbuf += c; i++; }
+          continue;
+        }
+        if (c === '"' || c === "'") {
+          j = i + 1;
+          while (j < n && code.charAt(j) !== c) { if (code.charAt(j) === '\\') j++; j++; }
+          emit(code.slice(i, j + 1)); i = j + 1; last = '"'; word = ''; continue;
+        }
+        if (c === '`') { tpl = true; tbuf = '`'; i++; continue; }
+        if (c === '/') {
+          nx = code.charAt(i + 1);
+          if (nx === '/') { j = code.indexOf('\n', i); if (j < 0) j = n; emit(code.slice(i, j)); i = j; continue; }
+          if (nx === '*') { j = code.indexOf('*/', i + 2); j = j < 0 ? n : j + 2; emit(code.slice(i, j)); i = j; continue; }
+          if (last === '' || '(,=:[!&|?{};+-*%<>~^'.indexOf(last) >= 0 || (last === 'a' && KW.test(word))) {
+            var cls = false, ok = false;
+            j = i + 1;
+            while (j < n) {
+              ch = code.charAt(j);
+              if (ch === '\\') { j += 2; continue; }
+              if (ch === '\n') break;
+              if (ch === '[') cls = true; else if (ch === ']') cls = false;
+              else if (ch === '/' && !cls) { ok = true; break; }
+              j++;
+            }
+            if (ok) { emit(code.slice(i, j + 1)); i = j + 1; last = '"'; word = ''; continue; }
+          }
+          seg += c; i++; last = '/'; word = ''; continue;
+        }
+        if (/[A-Za-z_$]/.test(c)) {
+          j = i + 1; while (j < n && /[\w$]/.test(code.charAt(j))) j++;
+          word = code.slice(i, j); seg += word; i = j; last = 'a'; continue;
+        }
+        if (c >= '0' && c <= '9') {
+          j = i + 1; while (j < n && /[\w.]/.test(code.charAt(j))) j++;
+          seg += code.slice(i, j); i = j; last = '0'; word = ''; continue;
+        }
+        if (c === ' ' || c === '\n' || c === '\t' || c === '\r') { seg += c; i++; continue; }
+        if (c === '{') depth++;
+        else if (c === '}') {
+          if (depth === 0 && stack.length) {          // end of a ${ } expression: back into the template
+            if (seg) { out.push(fixCode(seg)); seg = ''; }
+            depth = stack.pop(); tpl = true; tbuf = '}'; i++; continue;
+          }
+          depth--;
+        }
+        seg += c; i++; last = c; word = '';
+      }
+      if (tpl) out.push(tbuf);
+      emit('');
+      return out.join('');
+    }
+
+    // ---- es modules ----
+    var RE_FROM = /\b(import|export)\b(\s*(?:[\w$]+\s*,?\s*)?(?:\{[^}]*\}\s*|\*\s*(?:as\s+[\w$]+\s*)?)?)from\s*(["'])([^"'\n]+)\3/g;
+    var RE_SIDE = /\bimport\s*(["'])([^"'\n]+)\1/g;
+    var RE_DYN = /\bimport\s*\(/g;
+    var RE_META = /\bimport\.meta\.url\b/g;
+
+    function resolveSpec(spec, base) {
+      try {
+        if (/^(\.{0,2}\/|[a-z][a-z0-9+.-]*:)/i.test(spec)) return new URL(spec, base).href;
+        var imp = map.imports || {};
+        if (imp[spec]) return new URL(imp[spec], mapBase).href;
+        var best = '';
+        Object.keys(imp).forEach(function (k) { if (k.slice(-1) === '/' && spec.indexOf(k) === 0 && k.length > best.length) best = k; });
+        if (best) return new URL(imp[best] + spec.slice(best.length), mapBase).href;
+      } catch (e) {}
+      return null;
+    }
+    // every import specifier becomes an absolute URL; the page's import map (built later)
+    // sends each of those URLs to a blob holding the rewritten module
+    function rewriteModule(src, url) {
+      var deps = [];
+      function fix(spec) {
+        var a = resolveSpec(spec, url);
+        if (a && /^https?:/i.test(a)) { deps.push(a); return a; }
+        return spec;
+      }
+      var out = src
+        .replace(RE_FROM, function (m, kw, clause, q, spec) { return kw + clause + 'from' + q + fix(spec) + q; })
+        .replace(RE_SIDE, function (m, q, spec) { return 'import' + q + fix(spec) + q; })
+        .replace(RE_DYN, function () { return '__relayImp(__relayBase,'; })
+        .replace(RE_META, function () { return JSON.stringify(url); });
+      return { code: 'const __relayBase=' + JSON.stringify(url) + ';' + rewriteLoc(out), deps: deps };
+    }
+    // classic scripts: dynamic import() still has to go through the relay
+    function rewriteDyn(src) {
+      return rewriteLoc(src.replace(RE_DYN, function () { return '__relayImp(__relayBase0,'; }));
+    }
+    function visit(u) {
+      if (!u || mods[u] !== undefined || inflight[u]) return;
+      inflight[u] = true; active++;
+      get(u, 'module').then(function (r) {
+        if (r.status >= 400) throw new Error('HTTP ' + r.status);
+        var rw = rewriteModule(dec.decode(r.body), u);
+        mods[u] = rw.code;
+        rw.deps.forEach(visit);
+      }).catch(function (e) {
+        mods[u] = 'throw new Error(' + JSON.stringify('relay: could not load ' + u + ' (' + ((e && e.message) || e) + ')') + ');';
+      }).then(function () {
+        delete inflight[u];
+        if (--active === 0) waiters.splice(0).forEach(function (f) { f(); });
+      });
+    }
+    function crawl(entries) {
+      entries.forEach(visit);
+      return new Promise(function (res) { if (active === 0) res(); else waiters.push(res); });
+    }
+
+    return { asset: asset, css: css, rewriteLoc: rewriteLoc, rewriteDyn: rewriteDyn, rewriteModule: rewriteModule, resolveSpec: resolveSpec, crawl: crawl, mods: mods, b64: b64 };
+  }
+  // </tools>
+
+  // ===================================================================
+  // runtime injected into every embedded page, ahead of the site's own scripts.
+  // Everything the page loads or does goes through the parent window and the tunnel.
+  // must not reference anything outside its own body
+  // ===================================================================
+  // <shim>
+  function shim(DOC, BASE, PAGEMAP, HOMES, makeTools) {
+    var P = window.parent, seq = 0, waits = {}, wsList = {}, wsSeq = 0, blobs = {}, blobMods = {};
+    var vurl = new URL(DOC), hstate = null, jar = {};
+    var dec = new TextDecoder();
+    var srcOf = new WeakMap();
+    var getAttr = Element.prototype.getAttribute, setAttr = Element.prototype.setAttribute, hasAttr = Element.prototype.hasAttribute;
+    window.__relayBase0 = BASE;
+
+    window.addEventListener('message', function (e) {
+      var d = e.data;
+      if (!d) return;
+      if (d.pu === 3) { var w3 = wsList[d.id]; if (w3) w3._ev(d); return; }
+      if (d.pu !== 2 || !waits[d.id]) return;
+      var w = waits[d.id]; delete waits[d.id];
+      if (d.ok) w.ok(d);
+      else { console.error('[relay] ' + w.url + ' -> ' + d.error); w.fail(new TypeError(d.error || 'Failed to fetch')); }
+    });
+
+    // A URL that points at the relay's own page (a script that built it from the real
+    // window origin) was meant for the site itself: send it there.
+    function fixHome(href) {
+      try {
+        var u = new URL(href);
+        if (HOMES.indexOf(u.origin) >= 0 && u.origin !== vurl.origin) {
+          var s = new URL(vurl.origin);
+          u.protocol = s.protocol; u.host = s.host;
+          return u.href;
+        }
+      } catch (e) {}
+      return href;
+    }
+    function abs(u, base) { try { return fixHome(new URL(String(u), base || BASE).href); } catch (e) { return null; } }
+    function direct(u) { return !u || /^(data|blob|about|javascript):/i.test(u); }
+    function cookieStr() { return Object.keys(jar).map(function (k) { return k + '=' + jar[k]; }).join('; '); }
+
+    function remote(url, method, headers, body, kind) {
+      return new Promise(function (ok, fail) {
+        var id = ++seq; waits[id] = { ok: ok, fail: fail, url: url };
+        var hs = headers || {};
+        try {
+          var h = new URL(url).hostname;
+          if (h === vurl.hostname || h.slice(-vurl.hostname.length - 1) === '.' + vurl.hostname) { var c = cookieStr(); if (c) hs['x-relay-cookie'] = c; }
+        } catch (e) {}
+        P.postMessage({ pu: 2, id: id, url: url, method: method, headers: hs, body: body || null, kind: kind || 'empty', ref: vurl.href }, '*', body ? [body] : []);
+      });
+    }
+    var tools = makeTools(function (u, kind) {
+      return remote(u, 'GET', {}, null, kind).then(function (o) { return { status: o.status, headers: new Headers(o.headers), body: new Uint8Array(o.body) }; });
+    }, { map: PAGEMAP, base: BASE });
+
+    // ---- the site's own location and history (about:srcdoc is invisible to it) ----
+    function setHash(hv) {
+      var old = vurl.href;
+      vurl.hash = hv;
+      window.dispatchEvent(new HashChangeEvent('hashchange', { oldURL: old, newURL: vurl.href }));
+    }
+    function go(v) {
+      var a = abs(v, vurl.href); if (!a) return;
+      var nu = new URL(a);
+      if (nu.href.split('#')[0] === vurl.href.split('#')[0] && nu.hash) {
+        setHash(nu.hash);
+        var t = document.getElementById(decodeURIComponent(nu.hash.slice(1)));
+        if (t && t.scrollIntoView) t.scrollIntoView();
+        return;
+      }
+      P.postMessage({ pu: 1, url: a, ref: vurl.href }, '*');
+    }
+    var loc = {};
+    function prop(name, setter) {
+      Object.defineProperty(loc, name, {
+        enumerable: true, configurable: true,
+        get: function () { return vurl[name]; },
+        set: setter || function (v) { var u = new URL(vurl.href); u[name] = v; go(u.href); }
+      });
+    }
+    ['protocol', 'host', 'hostname', 'port', 'pathname', 'search'].forEach(function (n) { prop(n); });
+    prop('hash', function (v) { setHash(v); });
+    prop('href', function (v) { go(v); });
+    Object.defineProperty(loc, 'origin', { enumerable: true, get: function () { return vurl.origin; } });
+    loc.assign = function (v) { go(v); };
+    loc.replace = function (v) { go(v); };
+    loc.reload = function () { P.postMessage({ pu: 1, url: vurl.href, ref: vurl.href }, '*'); };
+    loc.toString = function () { return vurl.href; };
+    loc.ancestorOrigins = [];
+    try { Object.defineProperty(window, '__rl', { configurable: true, get: function () { return loc; }, set: function (v) { go(v); } }); } catch (e) {}
+    try { Object.defineProperty(window, 'origin', { configurable: true, get: function () { return vurl.origin; } }); } catch (e) {}
+
+    try {
+      History.prototype.pushState = function (s, t, u) {
+        if (u != null && u !== '') { var a = abs(u, vurl.href); if (a) vurl = new URL(a); }
+        hstate = s;
+      };
+      History.prototype.replaceState = History.prototype.pushState;
+      Object.defineProperty(History.prototype, 'state', { configurable: true, get: function () { return hstate; } });
+      History.prototype.back = function () { P.postMessage({ pu: 1, op: 'back' }, '*'); };
+      History.prototype.forward = function () {};
+      History.prototype.go = function (n) { if (n < 0) this.back(); };
+    } catch (e) {}
+    try {
+      Object.defineProperty(Document.prototype, 'URL', { configurable: true, get: function () { return vurl.href; } });
+      Object.defineProperty(Document.prototype, 'documentURI', { configurable: true, get: function () { return vurl.href; } });
+    } catch (e) {}
+
+    // ---- things an opaque-origin frame cannot do natively ----
+    function setCookie(v) {
+      var parts = v.split(';'), kv = parts[0], eq = kv.indexOf('=');
+      if (eq < 0) return;
+      var k = kv.slice(0, eq).trim(), val = kv.slice(eq + 1).trim(), dead = false;
+      parts.slice(1).forEach(function (p) {
+        var q = p.split('='), key = q[0].trim().toLowerCase(), x = (q[1] || '').trim();
+        if (key === 'max-age' && parseInt(x, 10) <= 0) dead = true;
+        if (key === 'expires') { var t = Date.parse(x); if (!isNaN(t) && t < Date.now()) dead = true; }
+      });
+      if (dead) delete jar[k]; else jar[k] = val;
+    }
+    try { Object.defineProperty(Document.prototype, 'cookie', { configurable: true, get: function () { return cookieStr(); }, set: function (v) { setCookie(String(v)); } }); } catch (e) {}
+
+    function memStorage() {
+      var d = {}, has = function (k) { return Object.prototype.hasOwnProperty.call(d, k); };
+      var api = {
+        getItem: function (k) { k = String(k); return has(k) ? d[k] : null; },
+        setItem: function (k, v) { d[String(k)] = String(v); },
+        removeItem: function (k) { delete d[String(k)]; },
+        clear: function () { d = {}; },
+        key: function (i) { var k = Object.keys(d)[i]; return k === undefined ? null : k; },
+        get length() { return Object.keys(d).length; }
+      };
+      return new Proxy(api, {
+        get: function (t, p) { if (p in t) return t[p]; return typeof p === 'string' && has(p) ? d[p] : undefined; },
+        set: function (t, p, v) { if (p in t) return false; d[String(p)] = String(v); return true; },
+        deleteProperty: function (t, p) { delete d[p]; return true; },
+        has: function (t, p) { return p in t || has(p); },
+        ownKeys: function () { return Object.keys(d); },
+        getOwnPropertyDescriptor: function (t, p) { return has(p) ? { value: d[p], enumerable: true, configurable: true, writable: true } : undefined; }
+      });
+    }
+    ['localStorage', 'sessionStorage'].forEach(function (name) {
+      var ok = true;
+      try { ok = !!window[name]; } catch (e) { ok = false; }
+      if (!ok) { var st = memStorage(); try { Object.defineProperty(window, name, { configurable: true, get: function () { return st; } }); } catch (e) {} }
+    });
+    var swStub = {
+      register: function () { return Promise.reject(new Error('service workers are unavailable here')); },
+      getRegistration: function () { return Promise.resolve(undefined); },
+      getRegistrations: function () { return Promise.resolve([]); },
+      ready: new Promise(function () {}), controller: null,
+      addEventListener: function () {}, removeEventListener: function () {}
+    };
+    try { Object.defineProperty(Navigator.prototype, 'serviceWorker', { configurable: true, get: function () { return swStub; } }); } catch (e) {}
+    try { Navigator.prototype.sendBeacon = function () { return true; }; } catch (e) {}
+    window.open = function (u) { if (u) go(u); return null; };
+
+    // integrity hashes describe the original bytes; ours are rewritten, so they can never match
+    ['HTMLScriptElement', 'HTMLLinkElement'].forEach(function (n) {
+      try { Object.defineProperty(window[n].prototype, 'integrity', { configurable: true, get: function () { return ''; }, set: function () {} }); } catch (e) {}
+    });
+
+    // ---- fetch ----
+    async function bodyOf(src, headers) {
+      var r = new Response(src), buf = await r.arrayBuffer();
+      if (!headers['content-type'] && r.headers.get('content-type')) headers['content-type'] = r.headers.get('content-type');
+      return buf;
+    }
+    var realFetch = window.fetch;
+    window.fetch = async function (input, init) {
+      var req = (typeof Request !== 'undefined' && input instanceof Request) ? input : null;
+      var url = abs(req ? req.url : input);
+      if (direct(url)) return realFetch.apply(this, arguments);
+      init = init || {};
+      var method = String(init.method || (req && req.method) || 'GET').toUpperCase();
+      var headers = {};
+      new Headers(init.headers || (req && req.headers) || {}).forEach(function (v, k) { headers[k] = v; });
+      var body = null;
+      if (method !== 'GET' && method !== 'HEAD') {
+        var src = init.body != null ? init.body : (req ? await req.clone().arrayBuffer() : null);
+        if (src != null) body = await bodyOf(src, headers);
+      }
+      var out = await remote(url, method, headers, body, 'empty');
+      var empty = [101, 204, 205, 304].indexOf(out.status) >= 0;
+      return new Response(empty ? null : out.body, { status: out.status, headers: out.headers });
+    };
+
+    // ---- XMLHttpRequest (async only) ----
+    class XHR extends EventTarget {
+      constructor() {
+        super();
+        this.readyState = 0; this.status = 0; this.statusText = ''; this.response = null; this.responseText = '';
+        this.responseType = ''; this.responseURL = ''; this.timeout = 0; this.withCredentials = false;
+        this.upload = new EventTarget(); this._h = {}; this._rh = new Headers(); this._n = 0;
+      }
+      open(m, u) { this._m = String(m).toUpperCase(); this._u = abs(u); this._state(1); }
+      setRequestHeader(k, v) { this._h[String(k).toLowerCase()] = v; }
+      getResponseHeader(k) { return this._rh.get(k); }
+      getAllResponseHeaders() { var s = ''; this._rh.forEach(function (v, k) { s += k + ': ' + v + '\r\n'; }); return s; }
+      overrideMimeType() {}
+      abort() { this._ab = true; this._state(4); this._fire('abort'); this._fire('loadend'); }
+      _fire(n) {
+        var e = new ProgressEvent(n, { lengthComputable: true, loaded: this._n, total: this._n });
+        var f = this['on' + n]; if (typeof f === 'function') f.call(this, e);
+        this.dispatchEvent(e);
+      }
+      _state(s) { this.readyState = s; this._fire('readystatechange'); }
+      send(body) {
+        var self = this;
+        (async function () {
+          try {
+            var buf = null;
+            if (body != null && self._m !== 'GET' && self._m !== 'HEAD') buf = await bodyOf(body, self._h);
+            var out = await remote(self._u, self._m, self._h, buf, 'empty');
+            if (self._ab) return;
+            self.status = out.status; self.responseURL = self._u; self._rh = new Headers(out.headers);
+            self._n = out.body.byteLength;
+            self._state(2); self._state(3);
+            var rt = self.responseType;
+            if (rt === 'arraybuffer') self.response = out.body;
+            else if (rt === 'blob') self.response = new Blob([out.body], { type: self._rh.get('content-type') || '' });
+            else {
+              var txt = new TextDecoder().decode(out.body);
+              self.responseText = txt;
+              if (rt === 'json') { try { self.response = JSON.parse(txt); } catch (e) { self.response = null; } }
+              else self.response = txt;
+            }
+            self._state(4); self._fire('progress'); self._fire('load'); self._fire('loadend');
+          } catch (err) {
+            console.error('[relay] xhr failed: ' + self._u, err);
+            self._state(4); self._fire('error'); self._fire('loadend');
+          }
+        })();
+      }
+    }
+    window.XMLHttpRequest = XHR;
+
+    // ---- WebSocket: frames travel through the same tunnel, via the parent window ----
+    function wsBuf(d) {
+      if (typeof d === 'string') return Promise.resolve({ text: true, data: d });
+      if (d instanceof Blob) return d.arrayBuffer().then(function (b) { return { text: false, data: b }; });
+      if (ArrayBuffer.isView(d)) return Promise.resolve({ text: false, data: d.buffer.slice(d.byteOffset, d.byteOffset + d.byteLength) });
+      if (d instanceof ArrayBuffer) return Promise.resolve({ text: false, data: d.slice(0) });
+      return Promise.resolve({ text: true, data: String(d) });
+    }
+    class WS extends EventTarget {
+      constructor(url, protocols) {
+        super();
+        var u = abs(url);
+        if (u) u = u.replace(/^http/i, 'ws');
+        if (!u || !/^wss?:/i.test(u)) throw new DOMException("The URL '" + url + "' is invalid.", 'SyntaxError');
+        var list = protocols == null ? [] : (Array.isArray(protocols) ? protocols.map(String) : [String(protocols)]);
+        this.url = u; this.readyState = 0; this.bufferedAmount = 0; this.extensions = ''; this.protocol = ''; this.binaryType = 'blob';
+        this._id = 'w' + (++wsSeq); this._q = Promise.resolve();
+        wsList[this._id] = this;
+        var hdr = { origin: vurl.origin };
+        var c = cookieStr(); if (c) hdr['x-relay-cookie'] = c;
+        P.postMessage({ pu: 3, op: 'open', id: this._id, url: u, protocols: list, headers: hdr }, '*');
+      }
+      send(d) {
+        if (this.readyState === 0) throw new DOMException('Still in CONNECTING state.', 'InvalidStateError');
+        if (this.readyState !== 1) return;
+        var id = this._id;
+        this._q = this._q.then(function () { return wsBuf(d); }).then(function (m) {
+          P.postMessage({ pu: 3, op: 'send', id: id, text: m.text, data: m.data }, '*', m.text ? [] : [m.data]);
+        });
+      }
+      close(code, reason) {
+        if (code !== undefined && code !== 1000 && !(code >= 3000 && code <= 4999)) throw new DOMException('Invalid close code.', 'InvalidAccessError');
+        if (this.readyState >= 2) return;
+        var self = this, id = this._id;
+        this.readyState = 2;
+        this._q = this._q.then(function () { P.postMessage({ pu: 3, op: 'close', id: id, code: code || 1000, reason: reason || '' }, '*'); });
+        setTimeout(function () { if (self.readyState !== 3) self._ev({ ev: 'close', code: 1006, reason: '' }); }, 4000);
+      }
+      _emit(e) { var f = this['on' + e.type]; if (typeof f === 'function') f.call(this, e); this.dispatchEvent(e); }
+      _ev(d) {
+        if (d.ev === 'open') { this.readyState = 1; this.protocol = d.protocol || ''; this._emit(new Event('open')); }
+        else if (d.ev === 'message') {
+          if (this.readyState !== 1) return;
+          var data = d.text ? d.data : (this.binaryType === 'arraybuffer' ? d.data : new Blob([d.data]));
+          this._emit(new MessageEvent('message', { data: data, origin: new URL(this.url).origin }));
+        } else if (d.ev === 'error') this._emit(new Event('error'));
+        else if (d.ev === 'close') {
+          if (this.readyState === 3) return;
+          this.readyState = 3; delete wsList[this._id];
+          this._emit(new CloseEvent('close', { code: d.code, reason: d.reason || '', wasClean: d.code === 1000 }));
+        }
+      }
+    }
+    [['CONNECTING', 0], ['OPEN', 1], ['CLOSING', 2], ['CLOSED', 3]].forEach(function (c) {
+      Object.defineProperty(WS, c[0], { value: c[1] });
+      Object.defineProperty(WS.prototype, c[0], { value: c[1] });
+    });
+    window.WebSocket = WS;
+
+    if (window.WebAssembly && WebAssembly.instantiateStreaming) {
+      WebAssembly.instantiateStreaming = async function (r, i) { return WebAssembly.instantiate(await (await r).arrayBuffer(), i); };
+      WebAssembly.compileStreaming = async function (r) { return WebAssembly.compile(await (await r).arrayBuffer()); };
+    }
+
+    // ---- es modules: blobs + import maps ----
+    function install() {
+      var add = {}, any = false;
+      for (var u in tools.mods) {
+        if (!blobMods[u]) { blobMods[u] = URL.createObjectURL(new Blob([tools.mods[u]], { type: 'text/javascript' })); add[u] = blobMods[u]; any = true; }
+      }
+      if (any) {
+        var s = document.createElement('script');
+        s.type = 'importmap'; s.textContent = JSON.stringify({ imports: add });
+        (document.head || document.documentElement).appendChild(s);
+      }
+    }
+    window.__relayBoot = function () {
+      var el = document.getElementById('__relay_mods');
+      if (el) { try { var m = JSON.parse(el.textContent); for (var k in m) tools.mods[k] = m[k]; } catch (e) {} }
+      install();
+      // stylesheets were inlined, so tell the page they "loaded" (some sites wait for that)
+      document.addEventListener('DOMContentLoaded', function () {
+        Array.prototype.slice.call(document.querySelectorAll('[data-relay-load]')).forEach(function (n) { n.dispatchEvent(new Event('load')); });
+      });
+    };
+    window.__relayImp = function (base, spec) {
+      spec = String(spec);
+      var a = tools.resolveSpec(spec, base);
+      if (!a || !/^https?:/i.test(a)) return import(spec);
+      return tools.crawl([a]).then(function () { install(); return import(a); });
+    };
+
+    // ---- elements created at run time ----
+    function loadBlob(url, kind) {
+      var key = url + '|' + kind;
+      if (!blobs[key]) blobs[key] = remote(url, 'GET', {}, null, kind).then(function (o) {
+        var t = (new Headers(o.headers).get('content-type') || 'application/octet-stream').split(';')[0];
+        return URL.createObjectURL(new Blob([o.body], { type: t }));
+      });
+      return blobs[key];
+    }
+    function wrap(Ctor, name, kind, custom) {
+      var d = Object.getOwnPropertyDescriptor(Ctor.prototype, name);
+      if (!d || !d.set) return;
+      Object.defineProperty(Ctor.prototype, name, {
+        configurable: true, enumerable: d.enumerable,
+        get: function () { return srcOf.get(this) || getAttr.call(this, 'data-relay-src') || d.get.call(this); },
+        set: function (v) {
+          var el = this, u = abs(v);
+          if (v === '' || direct(u)) { srcOf.delete(el); return d.set.call(el, v); }
+          srcOf.set(el, u);
+          var fail = function () { el.dispatchEvent(new Event('error')); };
+          if (custom) return custom(el, u, function (b) { d.set.call(el, b); }, fail);
+          loadBlob(u, kind).then(function (b) { d.set.call(el, b); }, fail);
+        }
+      });
+    }
+    wrap(HTMLImageElement, 'src', 'image');
+    wrap(HTMLMediaElement, 'src', 'empty');
+    wrap(HTMLSourceElement, 'src', 'image');
+    wrap(HTMLScriptElement, 'src', 'script', function (el, u, set, fail) {
+      // decide after the current task: code often sets src first and type second
+      Promise.resolve().then(function () {
+        if ((el.type || '').toLowerCase() === 'module') {
+          tools.crawl([u]).then(function () { install(); set(blobMods[u]); }, fail);
+        } else {
+          remote(u, 'GET', {}, null, 'script').then(function (o) {
+            set(URL.createObjectURL(new Blob([tools.rewriteDyn(dec.decode(o.body))], { type: 'text/javascript' })));
+          }, fail);
+        }
+      });
+    });
+    wrap(HTMLLinkElement, 'href', 'style', function (el, u, set, fail) {
+      var rel = ((getAttr.call(el, 'rel') || '') + '').toLowerCase();
+      var asStyle = rel.indexOf('preload') >= 0 && getAttr.call(el, 'as') === 'style';
+      if (rel.indexOf('stylesheet') >= 0 || asStyle) {
+        remote(u, 'GET', {}, null, 'style').then(function (o) { return tools.css(dec.decode(o.body), u); }).then(function (t) {
+          set(URL.createObjectURL(new Blob([t], { type: 'text/css' })));
+        }, fail);
+      } else if (/(modulepreload|preload|prefetch|prerender|preconnect|dns-prefetch)/.test(rel)) {
+        setAttr.call(el, 'rel', 'relay-skip');              // hints are pointless here; keeps the console quiet
+      }
+    });
+    Element.prototype.setAttribute = function (n, v) {
+      var k = String(n).toLowerCase(), t = this.tagName;
+      if (k === 'integrity' && (t === 'SCRIPT' || t === 'LINK')) return;
+      if ((k === 'src' && /^(SCRIPT|IMG|VIDEO|AUDIO|SOURCE)$/.test(t)) || (k === 'href' && t === 'LINK')) { this[k] = v; return; }
+      return setAttr.apply(this, arguments);
+    };
+    // scripts we inlined still report where they came from
+    Element.prototype.getAttribute = function (n) {
+      if (this.tagName === 'SCRIPT' && String(n).toLowerCase() === 'src') {
+        var r = getAttr.call(this, 'data-relay-src') || srcOf.get(this);
+        if (r) return r;
+      }
+      return getAttr.apply(this, arguments);
+    };
+    Element.prototype.hasAttribute = function (n) {
+      if (this.tagName === 'SCRIPT' && String(n).toLowerCase() === 'src' && getAttr.call(this, 'data-relay-src')) return true;
+      return hasAttr.apply(this, arguments);
+    };
+    new MutationObserver(function (list) {
+      list.forEach(function (m) {
+        m.addedNodes.forEach(function (n) {
+          if (n.nodeType !== 1) return;
+          var imgs = n.tagName === 'IMG' ? [n] : Array.prototype.slice.call(n.querySelectorAll('img[src]'));
+          imgs.forEach(function (im) {
+            var raw = getAttr.call(im, 'src');
+            if (raw && !direct(abs(raw)) && !srcOf.get(im)) im.src = abs(raw);
+          });
+        });
+      });
+    }).observe(document, { childList: true, subtree: true });
+
+    // ---- links and forms ----
+    // (the page's base target is _blank and the frame may not open windows, so the
+    // browser's own navigation is inert; these handlers do the real work)
+    document.addEventListener('click', function (e) {
+      if (e.defaultPrevented || e.button !== 0) return;
+      var a = e.target && e.target.closest && e.target.closest('a[href]');
+      if (!a) return;
+      var raw = getAttr.call(a, 'href');
+      if (/^(mailto:|tel:|javascript:)/i.test(raw)) return;
+      e.preventDefault();
+      go(raw);
+    }, false);
+    function sendForm(f, submitter) {
+      var fd = new FormData(f);
+      if (submitter && submitter.name) fd.append(submitter.name, submitter.value);
+      P.postMessage({
+        pu: 1, ref: vurl.href,
+        url: abs(getAttr.call(f, 'action') || '', vurl.href) || vurl.href,
+        method: (getAttr.call(f, 'method') || 'GET').toUpperCase(),
+        query: new URLSearchParams(fd).toString()
+      }, '*');
+    }
+    // capture phase + a check after dispatch: works even when the site stops propagation
+    document.addEventListener('submit', function (e) {
+      var f = e.target, sub = e.submitter;
+      setTimeout(function () { if (!e.defaultPrevented) sendForm(f, sub); }, 0);
+    }, true);
+    HTMLFormElement.prototype.submit = function () { sendForm(this); };
+    HTMLFormElement.prototype.requestSubmit = function (s) {
+      this.dispatchEvent(new SubmitEvent('submit', { bubbles: true, cancelable: true, submitter: s || null }));
+    };
+  }
+  // </shim>
+
+  // ===================================================================
+  // request headers, the way a browser would send them
+  // ===================================================================
+  var ACCEPT = {
+    document: 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8',
+    style: 'text/css,*/*;q=0.1',
+    image: 'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8',
+    script: '*/*', module: '*/*', font: '*/*', empty: '*/*'
+  };
+  var DEST = { document: 'document', script: 'script', module: 'script', style: 'style', image: 'image', font: 'font', empty: 'empty' };
+  function regDomain(h) {
+    var p = h.split('.');
+    if (p.length <= 2) return h;
+    var two = p.slice(-2).join('.');
+    return /^(co|com|org|net|gov|edu|ac)\.[a-z]{2}$/.test(two) ? p.slice(-3).join('.') : two;
+  }
+  var langs = (navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || 'en-US']);
+  var ACCEPT_LANG = langs.map(function (l, i) { return i ? l + ';q=' + Math.max(0.1, 1 - i * 0.1).toFixed(1) : l; }).join(',');
+  var UAD = navigator.userAgentData;
+
+  // kind: document | script | module | style | image | font | empty;  ref: the page that caused the request
+  function std(kind, url, method, ref, given) {
+    var u = new URL(url), r = null;
+    try { r = ref ? new URL(ref) : null; } catch (e) {}
+    var h = {};
+    h['accept'] = ACCEPT[kind] || '*/*';
+    h['accept-language'] = ACCEPT_LANG;
+    h['user-agent'] = navigator.userAgent;
+    if (UAD && UAD.brands) {
+      h['sec-ch-ua'] = UAD.brands.map(function (b) { return '"' + b.brand + '";v="' + b.version + '"'; }).join(', ');
+      h['sec-ch-ua-mobile'] = UAD.mobile ? '?1' : '?0';
+      h['sec-ch-ua-platform'] = '"' + (UAD.platform || 'Unknown') + '"';
+    }
+    h['sec-fetch-dest'] = DEST[kind] || 'empty';
+    h['sec-fetch-mode'] = kind === 'document' ? 'navigate' : (kind === 'script' || kind === 'style' || kind === 'image') ? 'no-cors' : 'cors';
+    if (!r) h['sec-fetch-site'] = 'none';
+    else if (r.origin === u.origin) h['sec-fetch-site'] = 'same-origin';
+    else h['sec-fetch-site'] = regDomain(r.hostname) === regDomain(u.hostname) ? 'same-site' : 'cross-site';
+    if (kind === 'document') { h['sec-fetch-user'] = '?1'; h['upgrade-insecure-requests'] = '1'; }
+    if (r) {
+      if (!(r.protocol === 'https:' && u.protocol === 'http:')) h['referer'] = r.origin === u.origin ? r.href.split('#')[0] : r.origin + '/';
+      var corsKind = kind === 'module' || kind === 'font' || kind === 'empty';
+      if ((method !== 'GET' && method !== 'HEAD') || (corsKind && r.origin !== u.origin)) h['origin'] = r.origin;
+    }
+    Object.keys(given || {}).forEach(function (k) {                // what the page itself set, minus forbidden names
+      var lk = k.toLowerCase();
+      if (/^sec-/.test(lk) || /^(host|cookie|referer|origin|user-agent|connection|content-length)$/.test(lk)) return;
+      h[lk] = given[k];
+    });
+    if (given && given['x-relay-cookie']) h['x-relay-cookie'] = given['x-relay-cookie'];
+    return h;
+  }
+
+  async function fetchFollow(url, method, mk, body) {
+    for (var i = 0; i < 8; i++) {
+      var hdrs = typeof mk === 'function' ? mk(url, method) : (mk || {});
+      var res = await tunnel.request(method, url, hdrs, body);
+      var loc = res.headers.get('location');
+      if ([301, 302, 303, 307, 308].indexOf(res.status) >= 0 && loc) {
+        url = new URL(loc, url).href;
+        if (res.status === 303 || ((res.status === 301 || res.status === 302) && method === 'POST')) { method = 'GET'; body = null; }
+        continue;
+      }
+      return { res: res, url: url };
+    }
+    throw new Error('too many redirects');
+  }
+
+  // ===================================================================
+  // turning a fetched page into a document that works inside the sandbox
+  // ===================================================================
+  function mimeOf(headers, fallback) { return (headers.get('content-type') || fallback).split(';')[0].trim(); }
+  function esc(s) { return String(s).replace(/[&<>]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]; }); }
+  function escScript(s) { return s.replace(/<\/script/gi, '<\\/script').replace(/<!--/g, '<\\!--'); }
+  function decodeBody(res) {
+    var m = /charset=([\w-]+)/i.exec(res.headers.get('content-type') || '');
+    try { return new TextDecoder(m ? m[1] : 'utf-8').decode(res.body); } catch (e) { return dec.decode(res.body); }
+  }
+  // every network load inside an embedded page must come through the shim
+  var CSP = "default-src 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' data: blob:; worker-src blob: data:; form-action 'none'";
+  var CLASSIC = /^$|^(text|application)\/(x-)?(java|ecma)script(;.*)?$/i;
+  var HOMES = (function () {
+    var o = [SERVER_ORIGIN]; if (servedByHttp && o.indexOf(location.origin) < 0) o.push(location.origin);
+    return o;
+  })();
+
+  async function build(url, opts) {
+    opts = opts || {};
+    var r = await fetchFollow(url, opts.method || 'GET', function (u, m) { return std('document', u, m, opts.ref, opts.headers); }, opts.body || null);
+    var final = r.url, res = r.res, type = mimeOf(res.headers, 'text/html');
+
+    if (type.indexOf('image/') === 0)
+      return { url: final, html: '<body style="margin:0;background:#111"><img style="max-width:100%" src="data:' + type + ';base64,' + btoa(Array.prototype.map.call(res.body, function (b) { return String.fromCharCode(b); }).join('')) + '">' };
+    if (!/html|xml/.test(type)) {
+      if (/^text\//.test(type) || /json|javascript/.test(type)) return { url: final, html: '<pre style="white-space:pre-wrap">' + esc(decodeBody(res)) + '</pre>' };
+      return { url: final, html: '<p>Unsupported content type: ' + esc(type) + '</p>' };
+    }
+
+    var doc = new DOMParser().parseFromString(decodeBody(res), 'text/html');
+    var baseEl = doc.querySelector('base[href]'), base = final;
+    if (baseEl) { try { base = new URL(baseEl.getAttribute('href'), final).href; } catch (e) {} baseEl.remove(); }
+    var abs = function (u) { try { return new URL(u, base).href; } catch (e) { return null; } };
+
+    var pageMap = { imports: {} };
+    doc.querySelectorAll('script[type=importmap]').forEach(function (s) {
+      try { Object.assign(pageMap.imports, JSON.parse(s.textContent).imports || {}); } catch (e) {}
+      s.remove();
+    });
+    doc.querySelectorAll('meta[http-equiv],iframe,frame,object,embed,picture source,video,audio').forEach(function (n) { n.remove(); });
+    doc.querySelectorAll('a[target],form[target],area[target]').forEach(function (n) { n.removeAttribute('target'); });
+
+    // <link>: stylesheets are inlined below; hints are dropped; icons and manifests keep their element
+    doc.querySelectorAll('link').forEach(function (l) {
+      var rel = (l.getAttribute('rel') || '').toLowerCase();
+      l.removeAttribute('integrity'); l.removeAttribute('crossorigin');
+      if (/\bpreload\b/.test(rel) && l.getAttribute('as') === 'style' && l.getAttribute('href')) l.setAttribute('rel', 'stylesheet');
+      else if (/\b(modulepreload|preload|prefetch|prerender|preconnect|dns-prefetch)\b/.test(rel)) l.remove();
+      else if (/icon|manifest/.test(rel)) l.setAttribute('href', 'data:,');
+    });
+
+    var total = 0, done = 0;
+    function track(p) {
+      total++;
+      return p.then(function (v) { done++; if (opts.onProgress) opts.onProgress(done, total); return v; },
+                    function (e) { done++; if (opts.onProgress) opts.onProgress(done, total); throw e; });
+    }
+
+    var tools = makeTools(function (u, kind) {
+      return fetchFollow(u, 'GET', function (cu, m) { return std(kind, cu, m, final); }, null).then(function (x) { return x.res; });
+    }, { map: pageMap, base: base });
+
+    var jobs = [], entries = [], deferred = [];
+
+    doc.querySelectorAll('script').forEach(function (s) {
+      var t = (s.getAttribute('type') || '').trim().toLowerCase(), src = s.getAttribute('src');
+      var module = t === 'module', classic = CLASSIC.test(t);
+      if (!module && !classic) return;                                  // json, templates ...: leave alone
+      if (!opts.scripts || s.hasAttribute('nomodule')) { s.remove(); return; }
+      ['integrity', 'crossorigin', 'nonce', 'referrerpolicy'].forEach(function (a) { s.removeAttribute(a); });
+
+      if (module) {
+        if (src) {
+          var entry = abs(src);
+          if (!entry) { s.remove(); return; }
+          s.removeAttribute('src'); s.textContent = 'import ' + JSON.stringify(entry) + ';';
+          entries.push(entry);
+        } else {
+          var rw = tools.rewriteModule(s.textContent, final);
+          s.textContent = escScript(rw.code); entries = entries.concat(rw.deps);
+        }
+        return;
+      }
+      if (src) {
+        var u = abs(src);
+        if (!u) { s.remove(); return; }
+        s.removeAttribute('src'); s.setAttribute('data-relay-src', u);
+        jobs.push(track(fetchFollow(u, 'GET', function (cu, m) { return std('script', cu, m, final); }, null).then(function (x) {
+          s.textContent = x.res.status < 400 ? escScript(tools.rewriteDyn(decodeBody(x.res))) : '';
+        }).catch(function () {})));
+      } else s.textContent = escScript(tools.rewriteDyn(s.textContent));
+      if (s.hasAttribute('defer') && !s.hasAttribute('async')) deferred.push(s);
+    });
+
+    doc.querySelectorAll('link[rel~=stylesheet][href]').forEach(function (l) {
+      var u = abs(l.getAttribute('href')); if (!u) return;
+      jobs.push(track(fetchFollow(u, 'GET', function (cu, m) { return std('style', cu, m, final); }, null).then(async function (x) {
+        var st = doc.createElement('style');
+        Array.prototype.forEach.call(l.attributes, function (a) {       // keep id, class, media, onload ... on the replacement
+          if (!/^(href|rel|as|integrity|crossorigin|type|hreflang|referrerpolicy|fetchpriority|blocking)$/i.test(a.name)) st.setAttribute(a.name, a.value);
+        });
+        st.setAttribute('data-relay-load', '1');
+        st.textContent = await tools.css(decodeBody(x.res), u);
+        l.replaceWith(st);
+      }).catch(function () { l.remove(); })));
+    });
+    doc.querySelectorAll('style').forEach(function (st) {
+      jobs.push(track(tools.css(st.textContent, base).then(function (t) { st.textContent = t; })));
+    });
+    doc.querySelectorAll('[style*="url("]').forEach(function (el) {
+      jobs.push(track(tools.css(el.getAttribute('style'), base).then(function (t) { el.setAttribute('style', t); })));
+    });
+    doc.querySelectorAll('img[src]').forEach(function (im) {
+      var raw = im.getAttribute('src'), u = abs(raw);
+      im.removeAttribute('srcset'); im.removeAttribute('loading');
+      if (u && !/^data:/i.test(raw)) jobs.push(track(tools.asset(u, 'image', 'image/png').then(function (d) { im.setAttribute('src', d); })));
+    });
+
+    jobs.push(track(tools.crawl(entries)));
+    await Promise.all(jobs);
+
+    // deferred classic scripts run after the document has been parsed
+    deferred.forEach(function (s) { (doc.body || doc.documentElement).appendChild(s); });
+
+    var head = doc.head;
+    var boot = doc.createElement('script'); boot.textContent = '__relayBoot()';
+    var modsEl = doc.createElement('script');
+    modsEl.setAttribute('type', 'application/json'); modsEl.id = '__relay_mods';
+    modsEl.textContent = JSON.stringify(tools.mods).replace(/</g, '\\u003c');
+    var sh = doc.createElement('script');
+    sh.textContent = escScript('(' + shim.toString() + ')(' + JSON.stringify(final) + ',' + JSON.stringify(base) + ',' + JSON.stringify(pageMap) + ',' + JSON.stringify(HOMES) + ',' + makeTools.toString() + ');');
+    var bs = doc.createElement('base'); bs.setAttribute('href', base); bs.setAttribute('target', '_blank');
+    var cp = doc.createElement('meta'); cp.setAttribute('http-equiv', 'Content-Security-Policy'); cp.setAttribute('content', CSP);
+    [boot, modsEl, sh, bs, cp].forEach(function (n) { head.insertBefore(n, head.firstChild); });
+    return { url: final, html: '<!doctype html>' + doc.documentElement.outerHTML };
+  }
+
+  // ===================================================================
+  // ui
+  // ===================================================================
+  function $(id) { return document.getElementById(id); }
+  var view = $('view'), input = $('url'), statusEl = $('status'), home = $('home');
+  var scriptsBox = $('scripts'), storageBox = $('storage');
+  var hist = [], pos = -1, wsmap = {}, loading = 0;
+
+  window.OctetRelay = { embed: null, tunnel: null, server: SERVER };
+
+  $('infoServer').textContent = SERVER;
+  if (!SAME_ORIGIN) { storageBox.disabled = true; $('storeOpt').className = 'opt disabled'; }
+
+  function setBusy() { $('progress').className = loading > 0 ? 'on' : ''; }
+  function updateNav() {
+    $('back').disabled = !(pos > 0);
+    $('fwd').disabled = !(pos < hist.length - 1);
+  }
+  function shortUrl(u) {
+    try { var x = new URL(u), p = x.pathname + x.search; return x.hostname + (p === '/' ? '' : p.length > 40 ? p.slice(0, 38) + '…' : p); } catch (e) { return String(u).slice(0, 56); }
+  }
+
+  // ---- the request queue, top right ----
+  var hudKey = '';
+  function renderHud() {
+    var t = tunnel, run = 0, wait = 0, srvq = 0;
+    if (t) { run = t.pending.size; wait = t.waitq.length; srvq = (t.stat && t.stat.queued) || 0; }
+    var busy = run + wait > 0 || loading > 0, label, cls;
+    if (!t) { label = 'Not connected'; cls = ''; }
+    else if (t.state === 'busy') { label = 'Server busy · waiting for a slot'; cls = 'warn'; }
+    else if (t.state === 'offline') { label = 'Reconnecting…'; cls = 'warn'; }
+    else if (t.state === 'connecting') { label = 'Connecting…'; cls = 'warn'; }
+    else if (run + wait > 0) { label = 'Loading ' + Math.max(0, run - srvq) + ' · Queued ' + (wait + srvq); cls = 'busy'; }
+    else if (loading > 0) { label = 'Loading page…'; cls = 'busy'; }
+    else { label = 'Idle'; cls = 'ok'; }
+    $('hudText').textContent = label;
+    $('hudDot').className = 'dot ' + cls;
+    $('hud').className = ($('hud').className.indexOf('open') >= 0 ? 'open ' : '') + (busy || cls === 'warn' ? '' : 'idle');
+    if (t) $('infoMode').textContent = t.mode === 'stream' ? 'one streaming POST' : t.mode === 'probing' ? 'testing…' : 'batched POSTs';
+    if ($('hud').className.indexOf('open') < 0) return;
+    var rows = [], i, list = t ? t.waitq.slice(0, 40).map(function (w) { return ['wait', w.url]; }) : [];
+    if (t) t.pending.forEach(function (p) { if (list.length < 80) list.push(['run', p.url]); });
+    list.sort(function (a, b) { return a[0] === b[0] ? 0 : a[0] === 'wait' ? -1 : 1; });
+    for (i = 0; i < Math.min(list.length, 14); i++)
+      rows.push('<div class="row"><span class="tag ' + list[i][0] + '">' + (list[i][0] === 'run' ? 'loading' : 'queued') + '</span><span class="u">' + esc(shortUrl(list[i][1])) + '</span></div>');
+    if (list.length > 14) rows.push('<div class="empty">…and ' + (run + wait - 14) + ' more</div>');
+    if (!rows.length) rows.push('<div class="empty">Nothing in flight</div>');
+    var html = rows.join('');
+    if (html !== hudKey) { hudKey = html; $('hudPanel').innerHTML = html; }
+  }
+  setInterval(renderHud, 250);
+  $('hudPill').addEventListener('click', function () {
+    var h = $('hud'); h.className = h.className.indexOf('open') >= 0 ? h.className.replace('open', '').trim() : 'open ' + h.className;
+    hudKey = ''; renderHud();
+  });
+  $('settingsBtn').addEventListener('click', function () { $('settings').className = $('settings').className.indexOf('open') >= 0 ? '' : 'open'; });
+  document.addEventListener('mousedown', function (e) {
+    var s = $('settings');
+    if (s.className.indexOf('open') >= 0 && !s.contains(e.target) && !$('settingsBtn').contains(e.target)) s.className = '';
+  });
+
+  // ---- paging ----
+  function closeSockets() {
+    Object.keys(wsmap).forEach(function (k) {
+      var tid = wsmap[k];
+      tunnel.sockets.delete(tid);
+      tunnel.sendUp(frame(T.WS_CLOSE, tid, new Uint8Array([3, 233])), tid);   // 1001 going away
+    });
+    wsmap = {};
+  }
+
+  function errorPage(msg) {
+    return '<!doctype html><body style="margin:0;display:grid;place-items:center;height:100vh;font-family:system-ui,sans-serif;background:#11131a;color:#e9ecf5">' +
+      '<div style="max-width:460px;padding:28px;text-align:center"><div style="font-size:42px;margin-bottom:8px">⚠️</div>' +
+      '<h2 style="margin:0 0 8px">Could not load this page</h2><p style="color:#8c94aa;margin:0;word-break:break-word">' + esc(msg) + '</p></div></body>';
+  }
+
+  async function embed(url, target, opts) {
+    if (!tunnel) { statusEl.textContent = 'Confirm the relay server first'; return; }
+    closeSockets();
+    target = target || view; opts = opts || {};
+    if (!/^[a-z][a-z0-9+.-]*:/i.test(url)) url = 'https://' + url;
+    statusEl.textContent = 'Loading ' + url + ' …';
+    loading++; setBusy();
+    opts.onProgress = function (d, n) { statusEl.textContent = 'Loading ' + shortUrl(url) + ' — ' + d + ' of ' + n + ' resources'; };
+    try {
+      var out = await build(url, opts);
+      target.setAttribute('sandbox', 'allow-scripts allow-pointer-lock allow-modals allow-downloads allow-presentation' + (opts.storage && SAME_ORIGIN ? ' allow-same-origin' : ''));
+      target.setAttribute('allow', 'fullscreen; autoplay; gamepad; clipboard-write; picture-in-picture');
+      target.srcdoc = out.html;
+      home.style.display = 'none';
+      statusEl.textContent = out.url;
+      if (target === view) input.value = out.url;
+      return out.url;
+    } catch (e) {
+      statusEl.textContent = 'Error: ' + e.message;
+      home.style.display = 'none';
+      target.srcdoc = errorPage(e.message);
+    } finally { loading--; setBusy(); }
+  }
+  window.OctetRelay.embed = embed;
+
+  async function navigate(url, opts) {
+    opts = opts || {}; opts.scripts = scriptsBox.checked; opts.storage = storageBox.checked;
+    var final = await embed(url, view, opts);
+    if (final && !opts.nohist) { hist.splice(pos + 1); hist.push(final); pos = hist.length - 1; }
+    updateNav();
+    return final;
+  }
+  function back() { if (pos > 0) { pos--; navigate(hist[pos], { nohist: true }); } }
+  function forward() { if (pos < hist.length - 1) { pos++; navigate(hist[pos], { nohist: true }); } }
+  function reload() { if (pos >= 0) navigate(hist[pos], { nohist: true }); }
+
+  $('go').addEventListener('click', function () { if (input.value.trim()) navigate(input.value.trim()); });
+  input.addEventListener('keydown', function (e) { if (e.key === 'Enter') $('go').click(); });
+  input.addEventListener('focus', function () { input.select(); });
+  $('back').addEventListener('click', back);
+  $('fwd').addEventListener('click', forward);
+  $('reload').addEventListener('click', reload);
+  Array.prototype.forEach.call(document.querySelectorAll('.chip'), function (c) {
+    c.addEventListener('click', function () { input.value = c.getAttribute('data-u'); navigate(c.getAttribute('data-u')); });
+  });
+
+  // ---- messages from the embedded page ----
+  window.addEventListener('message', async function (e) {
+    var d = e.data, src = e.source;
+    if (!src || src !== view.contentWindow || !d || !tunnel) return;
+    var reply = function (o, tr) { try { src.postMessage(o, '*', tr || []); } catch (x) {} };
+
+    // a request made by the embedded page itself
+    if (d.pu === 2) {
+      try {
+        if (!/^https?:/i.test(d.url)) throw new Error('unsupported address');
+        var r = await fetchFollow(d.url, d.method, function (u, m) { return std(d.kind || 'empty', u, m, d.ref, d.headers); }, d.body ? new Uint8Array(d.body) : null);
+        var buf = r.res.body.slice().buffer, hs = [];
+        r.res.headers.forEach(function (v, k) { hs.push([k, v]); });
+        reply({ pu: 2, id: d.id, ok: true, status: r.res.status, headers: hs, body: buf }, [buf]);
+      } catch (err) {
+        reply({ pu: 2, id: d.id, ok: false, error: String(err.message || err) });
+      }
+      return;
+    }
+
+    // websocket traffic from the embedded page
+    if (d.pu === 3) {
+      var emit = function (o, tr) { o.pu = 3; o.id = d.id; reply(o, tr); };
+      if (d.op === 'open') {
+        var tid = tunnel.nextId++;
+        wsmap[d.id] = tid;
+        tunnel.sockets.set(tid, {
+          opened: function (i) { emit({ ev: 'open', protocol: i.protocol }); },
+          message: function (text, bytes) {
+            if (text) emit({ ev: 'message', text: true, data: dec.decode(bytes) });
+            else { var ab = bytes.slice().buffer; emit({ ev: 'message', text: false, data: ab }, [ab]); }
+          },
+          closed: function (code, reason) { delete wsmap[d.id]; emit({ ev: 'close', code: code, reason: reason }); },
+          failed: function (msg) {
+            delete wsmap[d.id];
+            console.error('[relay] websocket ' + d.url + ' -> ' + msg);
+            emit({ ev: 'error' }); emit({ ev: 'close', code: 1006, reason: '' });
+          }
+        });
+        var info = { url: d.url, protocols: d.protocols, headers: std('empty', d.url.replace(/^ws/i, 'http'), 'GET', d.headers && d.headers.origin ? d.headers.origin + '/' : '', d.headers) };
+        tunnel.sendUp(frame(T.WS_OPEN, tid, enc.encode(JSON.stringify(info))), tid);
+      } else if (wsmap[d.id] != null) {
+        var t2 = wsmap[d.id];
+        if (d.op === 'send') {
+          var wb = d.text ? enc.encode(d.data) : new Uint8Array(d.data);
+          tunnel.sendUp(frame(T.WS_MSG, t2, join([new Uint8Array([d.text ? 1 : 2]), wb])), t2);
+        } else if (d.op === 'close') {
+          var rb = enc.encode(d.reason || ''), cp = new Uint8Array(2 + rb.length);
+          cp[0] = d.code >> 8; cp[1] = d.code & 255; cp.set(rb, 2);
+          tunnel.sendUp(frame(T.WS_CLOSE, t2, cp), t2);
+        }
+      }
+      return;
+    }
+
+    // navigation from the embedded page
+    if (d.pu !== 1) return;
+    if (d.op === 'back') { back(); return; }
+    if (d.method === 'POST')
+      navigate(d.url, { ref: d.ref, method: 'POST', body: enc.encode(d.query), headers: { 'content-type': 'application/x-www-form-urlencoded' } });
+    else if (d.query != null) { var u = new URL(d.url); u.search = d.query; navigate(u.href, { ref: d.ref }); }
+    else navigate(d.url, { ref: d.ref });
+  });
+
+  // a server named in the link (not fixed in this file) must be approved by the user first
+  if (needConfirm) {
+    $('notice').style.display = 'flex';
+    $('noticeText').textContent = 'This link wants to send your browsing through ' + SERVER + '. Only continue if you trust that server.';
+    $('noticeBtn').addEventListener('click', function () {
+      $('notice').style.display = 'none';
+      connect();
+      if (hash.get('url')) { input.value = hash.get('url'); navigate(hash.get('url')); }
+    });
+  } else {
+    connect();
+    var start = hash.get('url');
+    if (start) { input.value = start; navigate(start); }
+  }
+})();
+  ]]></script>
+</svg>
