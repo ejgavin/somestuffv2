@@ -124,6 +124,7 @@
   var SERVERS = ['https://somestuffserver.koyeb.app/api/octet'];
 
   var hash = new URLSearchParams((location.hash || '').slice(1));   // the hash never leaves the browser
+  var TOKEN = hash.get('t') || '';
   var servedByHttp = location.protocol.indexOf('http') === 0;
   var dev = servedByHttp && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
   var wanted = (hash.get('server') || '').replace(/\/+$/, '');
@@ -185,7 +186,7 @@
     this.startUp();
   }
   Tunnel.prototype.qs = function () {
-    return '?sid=' + this.sid;
+    return '?sid=' + this.sid + (TOKEN ? '&t=' + encodeURIComponent(TOKEN) : '');
   };
   Tunnel.prototype.listen = async function () {
     var delay = 500;
