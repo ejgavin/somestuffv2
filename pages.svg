@@ -353,10 +353,10 @@
             picker.hidden = true;
             loading.hidden = false;
             error.textContent = '';
-            setLauncherAddress(marker, markerValue, appParams, hash, true);
-            const pageUrl = new URL(url.href);
-            pageUrl.hash = '';
             try {
+              setLauncherAddress(marker, markerValue, appParams, hash, true);
+              const pageUrl = new URL(url.href);
+              pageUrl.hash = '';
               const response = await fetch(pageUrl.href, {
                 method: 'GET',
                 mode: 'same-origin',
@@ -367,12 +367,13 @@
               const source = await response.text();
               await mountFetchedHtml(source, url);
             } catch (cause) {
+              console.error('[SomestuffV2] Page could not be loaded:', cause);
               loading.id = 'loading';
               launcherBody.appendChild(loading);
               pageContainer.replaceChildren(launcherBody);
               loading.hidden = true;
               picker.hidden = false;
-              error.textContent = 'Could not load that page from jsDelivr. ' + (cause && cause.message ? cause.message : 'Please try again.');
+              error.textContent = 'This page couldn’t load. Please try again.';
             }
           }
 
@@ -432,7 +433,7 @@
               destination.hash = location.hash;
               loadUrl(destination, '_ssv2path', destination.pathname.slice(packageBase.pathname.length), params.toString(), location.hash.slice(1));
             } else {
-              error.textContent = 'That saved page path is not valid.';
+              error.textContent = 'This page is unavailable. Choose another page.';
             }
           }
           form.addEventListener('submit', event => { event.preventDefault(); launch(select.value, ''); });
