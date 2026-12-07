@@ -176,19 +176,19 @@ function collectPdfs(root) {
 }
 function renderResources(resources) {
   const section = $('resourcesSection'), list = $('resourceList');
-  list.replaceChildren(); $('resourceCount').textContent = resources.length ? resources.length + ' FILE' + (resources.length === 1 ? '' : 'S') : '';
+  list.replaceChildren(); $('resourceCount').textContent = resources.length ? resources.length + ' file' + (resources.length === 1 ? '' : 's') : '';
   section.hidden = !resources.length;
+  $('jumpToResources').hidden = !resources.length;
   for (const item of resources) {
     const card = document.createElement('article'); card.className = 'resource-item';
-    const icon = document.createElement('span'); icon.className = 'pdf-icon'; icon.textContent = 'PDF';
     const meta = document.createElement('div'); meta.className = 'resource-meta';
     const title = document.createElement('strong'); title.textContent = item.title;
     const filename = document.createElement('span'); filename.textContent = item.filename;
     meta.append(title, filename);
     const actions = document.createElement('div'); actions.className = 'resource-buttons';
     const view = document.createElement('button'); view.type = 'button'; view.className = 'view-resource'; view.textContent = 'View'; view.onclick = () => openPdf(item);
-    const download = document.createElement('a'); download.className = 'download-button'; download.textContent = '↓'; download.title = 'Download ' + item.title; download.setAttribute('aria-label', download.title); download.target = '_blank'; download.rel = 'noopener'; download.href = pdfEndpoint(item.url, true);
-    actions.append(view, download); card.append(icon, meta, actions); list.append(card);
+    const download = document.createElement('a'); download.className = 'download-button'; download.textContent = 'Download'; download.title = 'Download ' + item.title; download.setAttribute('aria-label', download.title); download.target = '_blank'; download.rel = 'noopener'; download.href = pdfEndpoint(item.url, true);
+    actions.append(view, download); card.append(meta, actions); list.append(card);
   }
 }
 function pdfEndpoint(url, download) {
@@ -196,12 +196,17 @@ function pdfEndpoint(url, download) {
   if (download) endpoint.searchParams.set('download', '1');
   return endpoint.href;
 }
+function scrollLessonTo(node) {
+  const area = $('lessonArea');
+  const top = area.scrollTop + node.getBoundingClientRect().top - area.getBoundingClientRect().top - 16;
+  area.scrollTop = Math.max(0, top);
+}
 function openPdf(item) {
   $('pdfTitle').textContent = item.title;
   $('pdfFrame').src = pdfEndpoint(item.url, false);
   $('downloadPdf').href = pdfEndpoint(item.url, true);
   $('pdfViewer').hidden = false;
-  $('pdfViewer').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  scrollLessonTo($('pdfViewer'));
 }
 function closePdf() { $('pdfFrame').removeAttribute('src'); $('pdfViewer').hidden = true; }
 function extractObjectives(root) {
@@ -213,10 +218,14 @@ function extractObjectives(root) {
 }
 function showLessonLoading(lesson) {
   $('welcome').hidden = true; $('lessonView').hidden = false; closePdf();
+  document.body.classList.add('has-lesson');
+  $('lessonArea').scrollTop = 0;
   $('lessonTitle').textContent = lesson.title;
   $('lessonUnit').textContent = unitNames[lesson.unit] || 'AP Precalculus';
   $('lessonStatus').textContent = 'Fetching lesson, video, and worksheet links…'; $('lessonStatus').classList.remove('error');
+  $('videoFrame').removeAttribute('src');
   $('videoSection').hidden = true; $('resourcesSection').hidden = true; $('objectiveCard').hidden = true;
+  $('jumpToResources').hidden = true;
   $('previousLesson').disabled = state.lessons.indexOf(lesson) <= 0;
   $('nextLesson').disabled = state.lessons.indexOf(lesson) >= state.lessons.length - 1;
 }
@@ -250,6 +259,14 @@ async function loadLesson(lesson) {
 
 $('lessonSearch').addEventListener('input', event => { state.search = event.target.value; renderLessons(); });
 $('reloadCourse').addEventListener('click', () => { state.search = ''; $('lessonSearch').value = ''; loadCourse(); });
-$('backToCourse').addEventListener('click', () => { state.generation++; state.active = null; closePdf(); $('lessonView').hidden = true; $('welcome').hidden = false; document.title = 'Algebros · AP Precalculus'; renderLessons(); });
-$('closePdf').addEventListener('click', closePdf);
+$('backToCourse').addEventListener('click', () => {
+  state.generation++; state.active = null; closePdf();
+  $('videoFrame').removeAttribute('src');
+  $('lessonView').hidden = true; $('welcome').hidden = false;
+  document.body.classList.remove('has-lesson');
+  $('lessonArea').scrollTop = 0;
+  document.title = 'Algebros · AP Precalculus'; renderLessons();
+});
+$('jumpToResources').addEventListener('click', () => scrollLessonTo($('resourcesSection')));
+$('closePdf').addEventListener('click', () => { closePdf(); scrollLessonTo($('resourcesSection')); });
 loadCourse();

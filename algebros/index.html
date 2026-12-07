@@ -3,54 +3,56 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f5f4ee">
+  <meta name="theme-color" content="#ffffff">
   <meta name="description" content="Browse AP Precalculus lessons, videos, and worksheets.">
   <title>Algebros · AP Precalculus</title>
   <link rel="stylesheet" href="styles.css">
   <script defer src="app.js"></script>
 </head>
-<body>
+<body class="algebros-app">
   <header class="masthead">
-    <a class="brand" href="#" aria-label="Algebros home"><span class="brand-mark">a²</span><span>algebros</span></a>
-    <div class="course-tag"><span class="live-dot"></span> AP PRECALCULUS <span class="tag-divider">/</span> FLIPPEDMATH</div>
-    <button class="reload-button" id="reloadCourse" type="button" title="Refresh lesson list">↻ <span>Refresh</span></button>
+    <div class="brand">Algebros <span>AP Precalculus</span></div>
+    <button id="reloadCourse" type="button">Refresh lessons</button>
   </header>
   <main class="app-shell">
     <aside class="course-sidebar" aria-label="Course lessons">
-      <div class="sidebar-heading"><div><span class="eyebrow">COURSE LIBRARY</span><h1>AP Precalculus</h1></div><span id="lessonCount" class="count-pill">—</span></div>
-      <label class="search-field"><span aria-hidden="true">⌕</span><input id="lessonSearch" type="search" placeholder="Find a lesson" autocomplete="off" aria-label="Find a lesson"></label>
+      <div class="sidebar-heading"><h1>Lessons</h1><span id="lessonCount"></span></div>
+      <input id="lessonSearch" type="search" placeholder="Search lessons" autocomplete="off" aria-label="Search lessons">
       <div id="courseStatus" class="course-status" role="status" aria-live="polite">Loading lessons…</div>
-      <nav id="lessonNav" class="lesson-nav" aria-label="AP Precalculus units"></nav>
-      <p class="sidebar-foot">Lesson list and resources are fetched when you open the page.</p>
+      <nav id="lessonNav" class="lesson-nav" aria-label="AP Precalculus units" tabindex="0"></nav>
     </aside>
-    <section class="lesson-area" aria-live="polite">
+    <section id="lessonArea" class="lesson-area" aria-label="Lesson content" tabindex="0">
       <div id="welcome" class="welcome-card">
-        <div class="welcome-symbol" aria-hidden="true">∑</div>
-        <p class="eyebrow">A FRIENDLIER WAY THROUGH PRECALC</p>
-        <h2>Pick a lesson.<br><span>Keep moving.</span></h2>
-        <p class="welcome-copy">Choose any lesson from the course list to load its video and worksheets here.</p>
-        <div class="welcome-note"><span>01</span> Lesson pages and worksheet links are fetched on demand.</div>
+        <h2>Choose a lesson</h2>
+        <p>Videos and worksheets from FlippedMath.</p>
       </div>
       <article id="lessonView" class="lesson-view" hidden>
-        <div class="lesson-topline"><button id="backToCourse" class="back-button" type="button">← <span>All lessons</span></button><span id="lessonUnit" class="unit-label"></span></div>
-        <div class="lesson-heading"><div><p class="eyebrow">LESSON</p><h2 id="lessonTitle"></h2></div><div class="lesson-pager"><button id="previousLesson" type="button" aria-label="Previous lesson" title="Previous lesson">←</button><button id="nextLesson" type="button" aria-label="Next lesson" title="Next lesson">→</button></div></div>
+        <div class="lesson-topline">
+          <button id="backToCourse" type="button">← All lessons</button>
+          <div class="lesson-pager"><button id="previousLesson" type="button" aria-label="Previous lesson">←</button><button id="nextLesson" type="button" aria-label="Next lesson">→</button></div>
+        </div>
+        <p id="lessonUnit" class="unit-label"></p>
+        <h2 id="lessonTitle"></h2>
+        <button id="jumpToResources" type="button" hidden>Worksheets ↓</button>
         <div id="lessonStatus" class="lesson-status" role="status" aria-live="polite"></div>
-        <section id="videoSection" class="content-card video-card" hidden>
-          <div class="card-heading"><div><p class="eyebrow">WATCH</p><h3>Lesson video</h3></div><span class="video-chip">▶ VIDEO</span></div>
+        <section id="videoSection" class="content-section" hidden>
+          <h3>Lesson video</h3>
           <div class="video-frame-wrap"><iframe id="videoFrame" title="AP Precalculus lesson video" allow="encrypted-media; picture-in-picture; web-share" allowfullscreen loading="lazy" referrerpolicy="strict-origin-when-cross-origin"></iframe></div>
         </section>
-        <section id="resourcesSection" class="content-card resources-card" hidden>
-          <div class="card-heading"><div><p class="eyebrow">PRACTICE</p><h3>Worksheets &amp; resources</h3></div><span id="resourceCount" class="resource-count"></span></div>
+        <section id="resourcesSection" class="content-section" hidden>
+          <div class="section-heading"><h3>Worksheets &amp; resources</h3><span id="resourceCount"></span></div>
           <div id="resourceList" class="resource-list"></div>
         </section>
-        <section id="pdfViewer" class="content-card pdf-viewer" hidden>
-          <div class="card-heading"><div><p class="eyebrow">PDF VIEWER</p><h3 id="pdfTitle">Worksheet</h3></div><div class="pdf-actions"><a id="downloadPdf" class="download-button" href="#" target="_blank" rel="noopener">Download ↗</a><button id="closePdf" class="close-button" type="button" aria-label="Close PDF">×</button></div></div>
+        <section id="pdfViewer" class="content-section" hidden>
+          <div class="section-heading">
+            <h3 id="pdfTitle">Worksheet</h3>
+            <div class="pdf-actions"><a id="downloadPdf" class="download-button" href="#" target="_blank" rel="noopener">Download</a><button id="closePdf" type="button">Close</button></div>
+          </div>
           <iframe id="pdfFrame" title="Worksheet PDF viewer" loading="lazy"></iframe>
         </section>
-        <div id="objectiveCard" class="objective-card" hidden><span class="objective-icon">✳</span><div><p class="eyebrow">LEARNING OBJECTIVES</p><p id="objectivesText"></p></div></div>
+        <section id="objectiveCard" class="content-section" hidden><h3>Learning objectives</h3><p id="objectivesText"></p></section>
       </article>
     </section>
   </main>
-  <footer><span>ALGEBROS</span><span>Course content from FlippedMath · Opens in this browser</span></footer>
 </body>
 </html>
