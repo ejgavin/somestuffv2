@@ -2,7 +2,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" style="position:fixed;inset:0;width:100vw;height:100vh;display:block;background:#0b1117">
   <title>SomestuffV2 page launcher</title>
   <foreignObject x="0" y="0" width="100%" height="100%">
-    <body xmlns="http://www.w3.org/1999/xhtml" style="margin:0;width:100%;height:100%;overflow:hidden;background:#0b1117;color:#edf2f5;font:14px/1.5 system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
+    <body xmlns="http://www.w3.org/1999/xhtml" style="margin:0;width:100%;height:100%;overflow:auto;background:#0b1117;color:#edf2f5;font:14px/1.5 system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
       <style>
         *{box-sizing:border-box}#view{position:fixed;inset:0;width:100%;height:100%;border:0;background:#0b1117}#picker{min-height:100%;display:grid;place-items:center;padding:24px}.card{width:min(440px,100%);padding:28px;border:1px solid #293743;border-radius:16px;background:#111a23;box-shadow:0 24px 80px #0007}.brand{display:flex;align-items:center;gap:11px;color:#edf2f5;font-weight:700;letter-spacing:.03em}.mark{display:grid;place-items:center;width:38px;height:38px;border-radius:11px;background:#17382f;color:#79e0c3;font-size:20px}.eyebrow{margin:24px 0 5px;color:#79e0c3;font-size:10px;font-weight:700;letter-spacing:.14em;text-transform:uppercase}h1{margin:0;font-size:25px;letter-spacing:-.035em}p{margin:9px 0 20px;color:#91a0aa;font-size:13px}.row{display:flex;gap:9px}select,button{min-height:44px;border:1px solid #34444f;border-radius:9px;font:inherit}select{flex:1;min-width:0;padding:0 12px;background:#0b1117;color:#edf2f5}button{padding:0 18px;background:#79e0c3;color:#0b1715;font-weight:700;cursor:pointer}button:hover{background:#91ecd2}.hint{margin:14px 0 0;color:#71818b;font-size:11px}.hint code{color:#b5c6cf}#error{min-height:18px;margin-top:12px;color:#f19b9b;font-size:12px} [hidden]{display:none!important}
       </style>
@@ -59,6 +59,7 @@
           const error = document.getElementById('error');
           const loading = document.getElementById('loading');
           const svgTitle = document.querySelector('svg > title');
+          const pageContainer = document.querySelector('foreignObject');
           let activePageUrl = null;
           let activeHtml = null;
           let activeHead = null;
@@ -176,7 +177,7 @@
             return /^(text|application)\/(javascript|ecmascript|x-javascript)$/.test(type);
           }
 
-          function patchHtmlDocument(htmlRoot, head, body) {
+          function patchHtmlDocument(htmlRoot, head, body, scrollHost) {
             activeHtml = htmlRoot;
             activeHead = head;
             activeBody = body;
@@ -194,6 +195,25 @@
             try { Object.defineProperty(document, 'head', { configurable: true, get: () => activeHead }); } catch (_) {}
             try { Object.defineProperty(document, 'body', { configurable: true, get: () => activeBody }); } catch (_) {}
             try { Object.defineProperty(document, 'documentElement', { configurable: true, get: () => activeHtml }); } catch (_) {}
+            // An SVG document cannot scroll like a top-level HTML document.
+            // Route page-level scroll APIs to the viewport inside the foreignObject.
+            function pageScroller() {
+              for (const node of [htmlRoot, body]) {
+                if (/^(auto|scroll)$/.test(getComputedStyle(node).overflowY) && node.scrollHeight > node.clientHeight) return node;
+              }
+              return scrollHost;
+            }
+            try { Object.defineProperty(document, 'scrollingElement', { configurable: true, get: pageScroller }); } catch (_) {}
+            window.scrollTo = (...args) => pageScroller().scrollTo(...args);
+            window.scroll = window.scrollTo;
+            window.scrollBy = (...args) => pageScroller().scrollBy(...args);
+            try { Object.defineProperty(window, 'scrollY', { configurable: true, get: () => pageScroller().scrollTop }); } catch (_) {}
+            try { Object.defineProperty(window, 'scrollX', { configurable: true, get: () => pageScroller().scrollLeft }); } catch (_) {}
+            try { Object.defineProperty(window, 'pageYOffset', { configurable: true, get: () => pageScroller().scrollTop }); } catch (_) {}
+            try { Object.defineProperty(window, 'pageXOffset', { configurable: true, get: () => pageScroller().scrollLeft }); } catch (_) {}
+            scrollHost.addEventListener('scroll', event => {
+              if (event.target === pageScroller()) window.dispatchEvent(new Event('scroll'));
+            }, { capture: true, passive: true });
           }
 
           async function waitForScript(script, source) {
@@ -228,27 +248,36 @@
               scriptSpecs.push({ source: original, token: token });
             }
 
+            // Keep a real bounded HTML scroll viewport. Allow pages with their
+            // own full-height layout or inner scrolling to retain those styles.
+            const scrollHost = document.createElementNS(XHTML, 'div');
+            scrollHost.setAttribute('style', 'display:block!important;position:relative!important;width:100%!important;height:100vh!important;min-height:0!important;max-height:100%!important;margin:0!important;padding:0!important;border:0!important;overflow:auto!important;box-sizing:border-box!important;');
+            scrollHost.setAttribute('tabindex', '0');
+            scrollHost.setAttribute('aria-label', 'Page content');
+            const htmlRoot = document.createElementNS(XHTML, 'html');
             const head = document.createElementNS(XHTML, 'head');
-            const body = document.querySelector('body');
-            for (const attribute of Array.from(body.attributes)) {
-              if (attribute.name.toLowerCase() !== 'xmlns') body.removeAttribute(attribute.name);
-            }
-            copyAttributes(parsed.documentElement, body);
+            const body = document.createElementNS(XHTML, 'body');
+            copyAttributes(parsed.documentElement, htmlRoot);
             copyAttributes(parsed.body, body);
 
             const base = document.createElementNS(XHTML, 'base');
             base.setAttribute('href', pageUrl.href);
             head.appendChild(base);
+            const viewportDefaults = document.createElementNS(XHTML, 'style');
+            viewportDefaults.textContent = ':where(html){display:block;height:100%;min-height:100%;} :where(body){margin:0;} html > head{display:none!important}';
+            head.appendChild(viewportDefaults);
             for (const node of Array.from(parsed.head.childNodes)) {
               if (node.nodeType === 1 && node.localName.toLowerCase() === 'base') continue;
               head.appendChild(document.importNode(node, true));
             }
-            body.replaceChildren(head);
             for (const node of Array.from(parsed.body.childNodes)) {
               body.appendChild(document.importNode(node, true));
             }
 
-            patchHtmlDocument(body, head, body);
+            htmlRoot.append(head, body);
+            scrollHost.appendChild(htmlRoot);
+            pageContainer.replaceChildren(scrollHost);
+            patchHtmlDocument(htmlRoot, head, body, scrollHost);
             activePageUrl = new URL(pageUrl.href);
             const title = parsed.title || 'SomestuffV2';
             if (svgTitle) svgTitle.textContent = title;

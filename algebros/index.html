@@ -7,6 +7,7 @@
   <meta name="description" content="Browse AP Precalculus lessons, videos, and worksheets.">
   <title>Algebros · AP Precalculus</title>
   <link rel="stylesheet" href="styles.css">
+  <script defer src="../books/vendor/pdf.min.js"></script>
   <script defer src="app.js"></script>
 </head>
 <body class="algebros-app">
@@ -48,7 +49,20 @@
             <h3 id="pdfTitle">Worksheet</h3>
             <div class="pdf-actions"><a id="downloadPdf" class="download-button" href="#" target="_blank" rel="noopener">Download</a><button id="closePdf" type="button">Close</button></div>
           </div>
-          <iframe id="pdfFrame" title="Worksheet PDF viewer" loading="lazy"></iframe>
+          <div id="pdfControls" class="pdf-controls" hidden>
+            <button id="pdfPrevious" type="button" aria-label="Previous PDF page">←</button>
+            <span id="pdfPageLabel" aria-live="polite"></span>
+            <button id="pdfNext" type="button" aria-label="Next PDF page">→</button>
+            <select id="pdfZoom" aria-label="PDF zoom">
+              <option value="fit">Fit width</option>
+              <option value="1">100%</option>
+              <option value="1.25">125%</option>
+              <option value="1.5">150%</option>
+              <option value="2">200%</option>
+            </select>
+          </div>
+          <p id="pdfStatus" role="status" aria-live="polite"></p>
+          <div id="pdfSurface" aria-label="Worksheet pages" tabindex="0"></div>
         </section>
         <section id="objectiveCard" class="content-section" hidden><h3>Learning objectives</h3><p id="objectivesText"></p></section>
       </article>

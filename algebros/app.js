@@ -4,7 +4,10 @@ const API_BASE = 'https://somestuffserver.koyeb.app/api';
 const COURSE_URL = 'https://precalculus.flippedmath.com/ap-precalc.html';
 const COURSE_HOST = 'precalculus.flippedmath.com';
 const $ = id => document.getElementById(id);
+const PDF_WORKER_URL = new URL('../books/vendor/pdf.worker.min.js',
+  document.currentScript?.src || document.querySelector('base[href]')?.getAttribute('href') || location.href).href;
 const state = { lessons: [], active: null, search: '', generation: 0 };
+let pdfSession = null;
 const unitNames = {
   '1A': 'Unit 1A · Polynomial & Rational Functions',
   '1B': 'Unit 1B · Polynomial & Rational Functions',
@@ -201,14 +204,99 @@ function scrollLessonTo(node) {
   const top = area.scrollTop + node.getBoundingClientRect().top - area.getBoundingClientRect().top - 16;
   area.scrollTop = Math.max(0, top);
 }
-function openPdf(item) {
+function setPdfStatus(message, error = false) {
+  $('pdfStatus').textContent = message;
+  $('pdfStatus').classList.toggle('error', error);
+}
+function closePdf() {
+  const old = pdfSession;
+  pdfSession = null;
+  if (old) {
+    old.controller.abort();
+    old.renderTask?.cancel();
+    if (old.loadingTask) old.loadingTask.destroy().catch(() => {});
+  }
+  $('pdfSurface').replaceChildren();
+  $('pdfControls').hidden = true;
+  $('pdfViewer').hidden = true;
+  setPdfStatus('');
+}
+async function renderPdfPage(session) {
+  if (pdfSession !== session || !session.document) return;
+  const sequence = ++session.sequence;
+  session.renderTask?.cancel();
+  const pageNumber = session.page;
+  $('pdfPrevious').disabled = pageNumber <= 1;
+  $('pdfNext').disabled = pageNumber >= session.document.numPages;
+  $('pdfPageLabel').textContent = pageNumber + ' / ' + session.document.numPages;
+  setPdfStatus('Rendering page…');
+  try {
+    const page = await session.document.getPage(pageNumber);
+    if (pdfSession !== session || sequence !== session.sequence) return;
+    const original = page.getViewport({ scale: 1 });
+    const width = Math.max(1, $('pdfViewer').clientWidth);
+    const zoom = $('pdfZoom').value;
+    const scale = zoom === 'fit' ? width / original.width : Number(zoom);
+    const viewport = page.getViewport({ scale });
+    const pixels = Math.min(devicePixelRatio || 1, 2, Math.sqrt(8000000 / (viewport.width * viewport.height)));
+    const canvas = document.createElement('canvas');
+    canvas.setAttribute('aria-label', 'Worksheet page ' + pageNumber);
+    canvas.width = Math.max(1, Math.floor(viewport.width * pixels));
+    canvas.height = Math.max(1, Math.floor(viewport.height * pixels));
+    canvas.style.width = viewport.width + 'px';
+    canvas.style.height = viewport.height + 'px';
+    session.renderTask = page.render({
+      canvasContext: canvas.getContext('2d'), viewport,
+      transform: pixels === 1 ? null : [pixels, 0, 0, pixels, 0, 0]
+    });
+    await session.renderTask.promise;
+    if (pdfSession !== session || sequence !== session.sequence) return;
+    $('pdfSurface').replaceChildren(canvas);
+    $('pdfSurface').scrollLeft = 0;
+    setPdfStatus('');
+  } catch (error) {
+    if (pdfSession !== session || sequence !== session.sequence || error.name === 'RenderingCancelledException') return;
+    setPdfStatus(error.message || 'Could not render this PDF page.', true);
+  }
+}
+async function openPdf(item) {
+  closePdf();
+  const session = { controller: new AbortController(), loadingTask: null, document: null, renderTask: null, page: 1, sequence: 0 };
+  pdfSession = session;
   $('pdfTitle').textContent = item.title;
-  $('pdfFrame').src = pdfEndpoint(item.url, false);
   $('downloadPdf').href = pdfEndpoint(item.url, true);
   $('pdfViewer').hidden = false;
+  $('pdfZoom').value = 'fit';
+  setPdfStatus('Loading worksheet…');
+  scrollLessonTo($('pdfViewer'));
+  try {
+    if (!window.pdfjsLib) throw new Error('The PDF viewer could not load. Please refresh the page.');
+    const response = await fetch(pdfEndpoint(item.url, false), { signal: session.controller.signal });
+    if (!response.ok) {
+      const detail = await response.json().catch(() => null);
+      throw new Error(detail?.error || 'PDF request failed (HTTP ' + response.status + ').');
+    }
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (pdfSession !== session) return;
+    if (!new TextDecoder().decode(bytes.subarray(0, 1024)).includes('%PDF-')) throw new Error('The server did not return a valid PDF.');
+    window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDF_WORKER_URL;
+    session.loadingTask = window.pdfjsLib.getDocument({ data: bytes, isEvalSupported: false, enableScripting: false });
+    session.document = await session.loadingTask.promise;
+    if (pdfSession !== session) return;
+    $('pdfControls').hidden = false;
+    await renderPdfPage(session);
+    if (pdfSession === session) scrollLessonTo($('pdfViewer'));
+  } catch (error) {
+    if (pdfSession === session) setPdfStatus(error.message || 'Could not load the worksheet.', true);
+  }
+}
+function turnPdfPage(delta) {
+  const session = pdfSession;
+  if (!session?.document) return;
+  session.page = Math.max(1, Math.min(session.document.numPages, session.page + delta));
+  renderPdfPage(session);
   scrollLessonTo($('pdfViewer'));
 }
-function closePdf() { $('pdfFrame').removeAttribute('src'); $('pdfViewer').hidden = true; }
 function extractObjectives(root) {
   const headings = Array.from(root.querySelectorAll('h2,h3,h4'));
   const heading = headings.find(node => /AP Learning Objectives/i.test(node.textContent));
@@ -269,4 +357,14 @@ $('backToCourse').addEventListener('click', () => {
 });
 $('jumpToResources').addEventListener('click', () => scrollLessonTo($('resourcesSection')));
 $('closePdf').addEventListener('click', () => { closePdf(); scrollLessonTo($('resourcesSection')); });
+$('pdfPrevious').addEventListener('click', () => turnPdfPage(-1));
+$('pdfNext').addEventListener('click', () => turnPdfPage(1));
+$('pdfZoom').addEventListener('change', () => { if (pdfSession?.document) renderPdfPage(pdfSession); });
+let pdfResizeTimer;
+window.addEventListener('resize', () => {
+  clearTimeout(pdfResizeTimer);
+  pdfResizeTimer = setTimeout(() => {
+    if (pdfSession?.document && $('pdfZoom').value === 'fit') renderPdfPage(pdfSession);
+  }, 150);
+});
 loadCourse();

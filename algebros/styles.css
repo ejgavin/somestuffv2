@@ -140,7 +140,15 @@ button:focus-visible, a:focus-visible, input:focus-visible, [tabindex]:focus-vis
 .resource-buttons { flex: none; }
 .view-resource { color: #fff; background: var(--accent); border-color: var(--accent); }
 .view-resource:hover { background: #1e4935; }
-#pdfFrame { display: block; width: 100%; height: min(75vh, 850px); border: 1px solid var(--line); background: #f4f4f4; }
+.pdf-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+#pdfPageLabel { min-width: 80px; text-align: center; font-size: 13px; }
+#pdfZoom { font: inherit; padding: 6px 8px; border: 1px solid #d2d8de; border-radius: 5px; background: #fff; }
+#pdfStatus { margin: 0; color: var(--muted); }
+#pdfStatus:not(:empty) { padding: 8px 0; }
+#pdfStatus.error { color: #a12c2c; }
+#pdfSurface { width: 100%; min-width: 0; overflow-x: auto; background: #e9eced; border-radius: 5px; }
+#pdfSurface:empty { display: none; }
+#pdfSurface canvas { display: block; margin: 0 auto; background: #fff; }
 #objectivesText { margin: 0; color: var(--muted); }
 @media (max-width: 650px) {
   .masthead { padding: 8px 12px; }
