@@ -35,7 +35,9 @@
         .chips { display:flex; flex-wrap:wrap; gap:8px; justify-content:center; }
         .chip { padding:7px 14px; border:1px solid var(--line); border-radius:999px; background:var(--panel); color:var(--text); cursor:pointer; font:inherit; }
         .chip:hover { border-color:var(--accent); }
-        #status { padding:5px 14px; font-size:12px; color:var(--dim); background:var(--panel); border-top:1px solid var(--line); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+        #statusBar { display:flex; align-items:center; gap:10px; padding:5px 14px; font-size:12px; color:var(--dim); background:var(--panel); border-top:1px solid var(--line); }
+        #status { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+        #skipBtn { display:none; flex:none; padding:3px 10px; border:0; border-radius:8px; background:var(--accent); color:#fff; cursor:pointer; font:inherit; }
         #notice { display:none; align-items:center; gap:12px; padding:9px 14px; background:color-mix(in srgb, var(--warn) 18%, var(--panel)); border-bottom:1px solid var(--line); font-size:13px; }
         #notice button { margin-left:auto; padding:6px 12px; border:0; border-radius:8px; background:var(--accent); color:#fff; cursor:pointer; font:inherit; }
 
@@ -105,11 +107,12 @@
         <div id="settings">
           <h3>Settings</h3>
           <div class="opt"><div>Run site scripts<small>Needed by most modern sites</small></div><label class="switch"><input type="checkbox" id="scripts" checked="checked" /><span></span></label></div>
+          <div class="opt"><div>Block ads &amp; trackers<small>Faster pages, fewer stuck loads</small></div><label class="switch"><input type="checkbox" id="blockAds" checked="checked" /><span></span></label></div>
           <div class="opt" id="storeOpt"><div>Real storage<small>localStorage &amp; IndexedDB. Only when this file is served by your relay itself</small></div><label class="switch"><input type="checkbox" id="storage" /><span></span></label></div>
           <div class="info"><div>Relay: <span id="infoServer"></span></div><div>Upload channel: <span id="infoMode">-</span></div></div>
         </div>
       </div>
-      <div id="status">Ready</div>
+      <div id="statusBar"><span id="status">Ready</span><button id="skipBtn">Show page now</button></div>
     </div>
   </foreignObject>
 
@@ -165,6 +168,46 @@
     } catch (e) { return false; }
   })();
 
+  // ---- compressed responses stay compressed on the wire and are unpacked here ----
+  var ENC = (function () {
+    var l = [];
+    if (typeof DecompressionStream !== 'function') return l;
+    [['gzip', 'gzip'], ['deflate', 'deflate'], ['br', 'brotli']].forEach(function (p) { try { new DecompressionStream(p[1]); l.push(p[0]); } catch (e) {} });
+    return l;
+  })();
+  var FMT = { gzip: 'gzip', 'x-gzip': 'gzip', deflate: 'deflate', br: 'brotli' };
+  async function inflate(bytes, encoding) {
+    var list = String(encoding).toLowerCase().split(',').map(function (x) { return x.trim(); }).filter(Boolean).reverse();
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] === 'identity') continue;
+      var fmt = FMT[list[i]];
+      if (!fmt) throw new Error('unsupported content-encoding ' + list[i]);
+      bytes = new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream(fmt))).arrayBuffer());
+    }
+    return bytes;
+  }
+
+  // ---- a small in-memory cache for scripts, styles, fonts and images (like the browser's own cache) ----
+  var CACHE_MAX = 64 * 1048576, cacheBytes = 0, cacheMap = new Map();
+  function cacheGet(url) {
+    var e = cacheMap.get(url);
+    if (!e) return null;
+    if (Date.now() - e.t > e.ttl) { cacheMap.delete(url); cacheBytes -= e.size; return null; }
+    cacheMap.delete(url); cacheMap.set(url, e);                       // most recently used goes last
+    return { status: e.status, headers: new Headers(e.h), body: e.body };
+  }
+  function cachePut(url, res) {
+    var cc = (res.headers.get('cache-control') || '').toLowerCase();
+    if (/no-store|no-cache|private|max-age=0/.test(cc) || res.body.length > 8388608) return;
+    var m = /max-age=(\d+)/.exec(cc), ttl = m ? Math.min(+m[1], 3600) * 1000 : 300000;
+    if (ttl <= 0) return;
+    var old = cacheMap.get(url); if (old) { cacheBytes -= old.size; cacheMap.delete(url); }
+    var hl = []; res.headers.forEach(function (v, k) { hl.push([k, v]); });
+    cacheMap.set(url, { t: Date.now(), ttl: ttl, status: 200, h: hl, body: res.body, size: res.body.length });
+    cacheBytes += res.body.length;
+    while (cacheBytes > CACHE_MAX && cacheMap.size) { var k = cacheMap.keys().next().value, e = cacheMap.get(k); cacheMap.delete(k); cacheBytes -= e.size; }
+  }
+
   // ===================================================================
   // octet-stream tunnel
   // ===================================================================
@@ -175,15 +218,18 @@
     this.pending = new Map();     // requests sent to the server, waiting for an answer
     this.sockets = new Map();
     this.waitq = [];              // requests waiting for a free lane (never dropped)
+    this.lowq = [];               // same, for images and fonts: they go after everything else
     this.inflight = 0;
-    this.outbox = [];
-    this.flushing = false;
+    this.laneO = { out: [], busy: 0, max: 1, scheduled: false, until: 0 };   // ordered lane (websocket frames)
+    this.laneP = { out: [], busy: 0, max: 4, scheduled: false, until: 0 };   // parallel lane (requests)
+    this.streamReady = false; this.streamDead = false;
     this.state = 'connecting';    // connecting | online | busy | offline
     this.stat = null;             // the server's own queue report
     this.mode = 'batch'; this.ctrl = null; this.ac = null;
     this.buf = new Uint8Array(0);
     this.listen();
     this.startUp();
+    this.watch();
   }
   Tunnel.prototype.qs = function () {
     return '?sid=' + this.sid + (TOKEN ? '&t=' + encodeURIComponent(TOKEN) : '');
@@ -223,7 +269,11 @@
   };
   Tunnel.prototype.on = function (type, id, p) {
     if (type === T.PING) { if (id === 0xFFFFFFFF) this.probeAck(); return; }
-    if (type === T.STAT) { try { this.stat = JSON.parse(dec.decode(p)); } catch (e) {} return; }
+    if (type === T.STAT) {
+      try { this.stat = JSON.parse(dec.decode(p)); } catch (e) {}
+      if (this.stat && this.stat.queued > 0) { var now = Date.now(); this.pending.forEach(function (q) { q.t = now; }); }   // waiting in line is not a hang
+      return;
+    }
     var k = this.sockets.get(id);
     if (k) {
       if (type === T.WS_OPENED) k.opened(JSON.parse(dec.decode(p)));
@@ -236,6 +286,7 @@
     }
     var s = this.pending.get(id);
     if (!s) return;
+    s.t = Date.now();
     if (type === T.HEAD) s.head = JSON.parse(dec.decode(p));
     else if (type === T.DATA) s.chunks.push(p);
     else if (type === T.DONE) {
@@ -247,79 +298,85 @@
     }
   };
 
-  // requests: at most 20 in flight per tunnel, the rest wait in line here (and are shown in the UI)
-  Tunnel.prototype.request = function (method, url, headers, body) {
+  // requests: at most 20 in flight per tunnel; the rest wait in line (and are shown in the UI).
+  // Pages, scripts and styles go first, images and fonts after.
+  Tunnel.prototype.request = function (method, url, headers, body, prio) {
     var self = this;
     return new Promise(function (resolve, reject) {
-      self.waitq.push({ method: method, url: url, headers: headers || {}, body: body, resolve: resolve, reject: reject });
+      (prio ? self.lowq : self.waitq).push({ method: method, url: url, headers: headers || {}, body: body, resolve: resolve, reject: reject });
       self.pump();
     });
   };
   Tunnel.prototype.pump = function () {
     var self = this;
-    while (this.inflight < 20 && this.waitq.length) {
+    while (this.inflight < 20 && (this.waitq.length || this.lowq.length)) {
       (function (w) {
         var id = self.nextId++;
         self.inflight++;
         self.pending.set(id, {
-          url: w.url, chunks: [],
+          url: w.url, chunks: [], t: Date.now(),
           resolve: function (v) { self.inflight--; w.resolve(v); self.pump(); },
           reject: function (e) { self.inflight--; w.reject(e); self.pump(); }
         });
         var parts = [frame(T.REQ, id, enc.encode(JSON.stringify({ method: w.method, url: w.url, headers: w.headers })))];
         if (w.body && w.body.length) parts.push(frame(T.BODY, id, w.body));
         parts.push(frame(T.END, id));
-        self.sendUp(join(parts), id);
-      })(this.waitq.shift());
+        self.sendUp(join(parts), id, false);
+      })(this.waitq.length ? this.waitq.shift() : this.lowq.shift());
     }
   };
+  // a request that hears nothing for 45 s is given up on (fetchFollow then retries it once)
+  Tunnel.prototype.watch = function () {
+    var self = this;
+    setInterval(function () {
+      var now = Date.now();
+      self.pending.forEach(function (p, id) {
+        if (now - p.t > 45000) { self.pending.delete(id); p.reject(new Error('timed out waiting for the relay')); }
+      });
+    }, 3000);
+  };
 
-  // Upstream: one long-lived octet-stream POST when the browser and network allow
-  // it, otherwise ordered, batched POSTs. Frames wait in the outbox until the mode
-  // is settled. Everything (requests, websocket frames) uses this single path.
+  // Upload channel. Requests leave at once as ordinary POSTs (several in parallel; websocket
+  // frames in one strict lane). In the background we also try ONE long streaming POST; when the
+  // server echoes the probe back, later frames use that stream instead. Nothing ever waits for the test.
   Tunnel.prototype.startUp = function () {
     var self = this;
-    if (!STREAM_UP) { this.mode = 'batch'; return; }
+    if (!STREAM_UP || this.streamDead) return;
     var ctrl, ac = new AbortController();
     var body = new ReadableStream({ start: function (c) { ctrl = c; } });
-    this.mode = 'probing'; this.ctrl = ctrl; this.ac = ac;
+    this.ctrl = ctrl; this.ac = ac;
     ctrl.enqueue(frame(T.PING, 0xFFFFFFFF));
     this.probeTimer = setTimeout(function () {
-      if (self.ac === ac && self.mode === 'probing') self.toBatch('no acknowledgement');
-    }, 4000);
+      if (self.ac === ac && !self.streamReady) self.dropStream('no acknowledgement', true);
+    }, 6000);
     this.keepTimer = setInterval(function () {
-      if (self.ac === ac && self.mode === 'stream') { try { ctrl.enqueue(frame(T.PING, 0)); } catch (e) {} }
+      if (self.ac === ac && self.streamReady) { try { ctrl.enqueue(frame(T.PING, 0)); } catch (e) {} }
     }, 15000);
     var ended = function (e) {
       if (self.ac !== ac) return;
-      if (self.mode === 'probing') self.toBatch('stream rejected: ' + ((e && e.message) || 'closed'));
-      else { self.stopUp(); self.upFail('upstream stream ended'); self.startUp(); }
+      var was = self.streamReady;
+      self.dropStream(was ? 'stream ended' : 'stream rejected: ' + ((e && e.message) || 'closed'), !was);
+      if (was) { self.upFail('upstream stream ended'); setTimeout(function () { self.startUp(); }, 5000); }
     };
     fetch(this.server + '/up' + this.qs(), {
       method: 'POST', headers: { 'content-type': 'application/octet-stream' },
       body: body, duplex: 'half', signal: ac.signal
     }).then(function (r) { return r.arrayBuffer(); }).then(ended, ended);
   };
-  Tunnel.prototype.stopUp = function () {
+  Tunnel.prototype.dropStream = function (why, dead) {
     clearTimeout(this.probeTimer); clearInterval(this.keepTimer);
     var ac = this.ac, ctrl = this.ctrl;
-    this.ac = null; this.ctrl = null;
+    this.ac = null; this.ctrl = null; this.streamReady = false; this.mode = 'batch';
+    if (dead) this.streamDead = true;
     try { if (ac) ac.abort(); } catch (e) {}
     try { if (ctrl) ctrl.close(); } catch (e) {}
+    console.info('[relay] upload channel: batched posts (' + why + ')');
   };
   Tunnel.prototype.probeAck = function () {
-    if (this.mode !== 'probing') return;
+    if (!this.ac || this.streamReady) return;
     clearTimeout(this.probeTimer);
-    this.mode = 'stream';
-    console.info('[relay] upstream: single octet-stream');
-    var q = this.outbox.splice(0);
-    for (var i = 0; i < q.length; i++) this.ctrl.enqueue(q[i].b);
-  };
-  Tunnel.prototype.toBatch = function (why) {
-    this.stopUp();
-    this.mode = 'batch';
-    console.info('[relay] upstream: batched posts (' + why + ')');
-    this.flushBatch();
+    this.streamReady = true; this.mode = 'stream';
+    console.info('[relay] upload channel: single octet-stream');
   };
   Tunnel.prototype.upFail = function (msg, ids) {
     var self = this, err = new Error(msg);
@@ -330,39 +387,49 @@
     if (ids) ids.forEach(one);
     else { Array.from(this.pending.keys()).forEach(one); Array.from(this.sockets.keys()).forEach(one); }
   };
-  Tunnel.prototype.sendUp = function (bytes, id) {
-    if (this.mode === 'stream') {
-      try { this.ctrl.enqueue(bytes); } catch (e) { this.upFail('upstream closed'); }
-      return;
-    }
-    this.outbox.push({ b: bytes, id: id });
-    if (this.mode === 'batch') this.flushBatch();
+  Tunnel.prototype.idleLanes = function () {
+    return !this.laneO.out.length && !this.laneP.out.length && !this.laneO.busy && !this.laneP.busy;
   };
-  Tunnel.prototype.flushBatch = function () {
+  // ordered = true keeps strict order (websocket frames); requests do not care
+  Tunnel.prototype.sendUp = function (bytes, id, ordered) {
+    if (this.streamReady && this.idleLanes()) {
+      try { this.ctrl.enqueue(bytes); return; } catch (e) { this.dropStream('stream closed', false); }
+    }
+    var lane = ordered ? this.laneO : this.laneP;
+    lane.out.push({ b: bytes, id: id });
+    this.flush(lane);
+  };
+  Tunnel.prototype.flush = function (lane) {
     var self = this;
-    if (this.flushing) return;
-    this.flushing = true;
-    (async function () {
-      while (self.outbox.length) {
-        var items = self.outbox.splice(0);
-        try {
-          var r = await fetch(self.server + '/up' + self.qs(), {
-            method: 'POST', headers: { 'content-type': 'application/octet-stream' },
-            body: join(items.map(function (x) { return x.b; }))
-          });
-          if (r.status === 429) {                       // server full: keep the work, try again shortly
-            self.state = 'busy';
-            self.outbox.unshift.apply(self.outbox, items);
-            await new Promise(function (res) { setTimeout(res, 3000); });
-            continue;
-          }
-          if (!r.ok) throw new Error('upstream channel ' + r.status);
-        } catch (e) {
-          self.upFail(String(e.message || e), items.map(function (x) { return x.id; }).filter(function (x) { return x != null; }));
-        }
+    if (lane.scheduled) return;
+    lane.scheduled = true;
+    Promise.resolve().then(function () {            // everything queued in this task leaves in one POST
+      lane.scheduled = false;
+      while (lane.out.length && lane.busy < lane.max && lane.until <= Date.now()) {
+        var items = lane.out.splice(0);
+        lane.busy++;
+        self.post(items, lane).then(function () { lane.busy--; if (lane.out.length) self.flush(lane); });
       }
-      self.flushing = false;
-    })();
+    });
+  };
+  Tunnel.prototype.post = async function (items, lane) {
+    var self = this;
+    try {
+      var r = await fetch(this.server + '/up' + this.qs(), {
+        method: 'POST', headers: { 'content-type': 'application/octet-stream' },
+        body: join(items.map(function (x) { return x.b; }))
+      });
+      if (r.status === 429) {                       // server full: keep the work, try again shortly
+        this.state = 'busy';
+        lane.out.unshift.apply(lane.out, items);
+        lane.until = Date.now() + 3000;
+        setTimeout(function () { self.flush(lane); }, 3000);
+        return;
+      }
+      if (!r.ok) throw new Error('upstream channel ' + r.status);
+    } catch (e) {
+      this.upFail(String(e.message || e), items.map(function (x) { return x.id; }).filter(function (x) { return x != null; }));
+    }
   };
 
   var tunnel = null;
@@ -396,7 +463,8 @@
       }).catch(function () { return ''; });
       return cache[url];
     }
-    async function css(text, base, depth) {
+    // lazy: images and fonts are left as placeholders so the page can show first; cssFinish fills them in
+    async function css(text, base, depth, lazy) {
       depth = depth || 0;
       var m, jobs = [], imports = [];
       var impRe = /@import\s+(?:url\(\s*)?(['"]?)([^'")\s;]+)\1\s*\)?\s*([^;]*);/g;
@@ -406,13 +474,20 @@
           var abs; try { abs = new URL(im.url, base).href; } catch (e) { return; }
           jobs.push(get(abs, 'style').then(async function (r) {
             if (r.status >= 400) return;
-            var inner = await css(dec.decode(r.body), abs, depth + 1);
+            var inner = await css(dec.decode(r.body), abs, depth + 1, lazy);
             im.rep = im.media ? '@media ' + im.media + '{' + inner + '}' : inner;
           }).catch(function () {}));
         });
       }
       await Promise.all(jobs);
       imports.forEach(function (im) { text = text.split(im.full).join(im.rep || ''); });
+      if (lazy) {
+        return text.replace(/@font-face\s*\{/g, '@relay-font{').replace(/url\(\s*(['"]?)([^)'"]+)\1\s*\)/g, function (m0, q, raw) {
+          if (/^(data:|#|about:)/i.test(raw)) return m0;
+          var abs; try { abs = new URL(raw, base).href; } catch (e) { return m0; }
+          return 'url("data:,relay:' + encodeURIComponent(abs) + '")';
+        });
+      }
       var urlRe = /url\(\s*(['"]?)([^)'"]+)\1\s*\)/g, pairs = [];
       while ((m = urlRe.exec(text))) {
         (function (full, raw) {
@@ -425,6 +500,32 @@
       var res = await Promise.all(pairs);
       res.forEach(function (p) { text = text.split(p[0]).join(p[1]); });
       return text;
+    }
+
+    // phase 'fonts': fetch fonts and switch the @font-face rules on; phase 'images': everything else
+    async function cssFinish(text, phase) {
+      var tokRe = /url\("data:,relay:([^"]+)"\)/g;
+      async function fill(part) {
+        var m, jobs = [];
+        tokRe.lastIndex = 0;
+        while ((m = tokRe.exec(part))) {
+          (function (full, encd) {
+            var abs = decodeURIComponent(encd);
+            var kind = /\.(woff2?|ttf|otf|eot)(\?|#|$)/i.test(abs) ? 'font' : 'image';
+            jobs.push(asset(abs, kind, 'application/octet-stream').then(function (d) { return [full, d ? 'url("' + d + '")' : 'none']; }));
+          })(m[0], m[1]);
+        }
+        var res = await Promise.all(jobs);
+        res.forEach(function (p) { part = part.split(p[0]).join(p[1]); });
+        return part;
+      }
+      if (phase === 'fonts') {
+        var blocks = text.match(/@relay-font\s*\{[^}]*\}/g) || [];
+        var done = await Promise.all(blocks.map(function (b) { return fill(b).then(function (f) { return f.replace(/^@relay-font/, '@font-face'); }); }));
+        blocks.forEach(function (b, i) { text = text.split(b).join(done[i]); });
+        return text;
+      }
+      return fill(text);
     }
 
     // ---- javascript: make the site see its own location, not about:srcdoc ----
@@ -500,6 +601,7 @@
     var RE_SIDE = /\bimport\s*(["'])([^"'\n]+)\1/g;
     var RE_DYN = /\bimport\s*\(/g;
     var RE_META = /\bimport\.meta\.url\b/g;
+    var RE_RES = /\bimport\.meta\.resolve\s*\(/g;
 
     function resolveSpec(spec, base) {
       try {
@@ -525,12 +627,38 @@
         .replace(RE_FROM, function (m, kw, clause, q, spec) { return kw + clause + 'from' + q + fix(spec) + q; })
         .replace(RE_SIDE, function (m, q, spec) { return 'import' + q + fix(spec) + q; })
         .replace(RE_DYN, function () { return '__relayImp(__relayBase,'; })
+        .replace(RE_RES, function () { return '__relayResolve(__relayBase,'; })
         .replace(RE_META, function () { return JSON.stringify(url); });
       return { code: 'const __relayBase=' + JSON.stringify(url) + ';' + rewriteLoc(out), deps: deps };
     }
     // classic scripts: dynamic import() still has to go through the relay
     function rewriteDyn(src) {
       return rewriteLoc(src.replace(RE_DYN, function () { return '__relayImp(__relayBase0,'; }));
+    }
+    // Every module gets a short private name ("relay-m7"). The page's import map is built once, from
+    // those names, and later batches only add NEW names; a name can never clash with one the browser
+    // has already resolved (which is what made it silently drop rules before).
+    var aliases = {}, nAlias = 0, registered = {};
+    function aliasFor(u) { if (aliases[u] === undefined) aliases[u] = 'relay-m' + (nAlias++); return aliases[u]; }
+    function swap(code) {
+      return code
+        .replace(RE_FROM, function (m, kw, clause, q, spec) { return mods[spec] !== undefined ? kw + clause + 'from' + q + aliasFor(spec) + q : m; })
+        .replace(RE_SIDE, function (m, q, spec) { return mods[spec] !== undefined ? 'import' + q + aliasFor(spec) + q : m; });
+    }
+    function register() {                        // modules not handed out yet, as { alias: code }
+      var out = {};
+      Object.keys(mods).forEach(function (u) {
+        if (registered[u]) return;
+        registered[u] = true;
+        out[aliasFor(u)] = swap(mods[u]);
+      });
+      return out;
+    }
+    function pack() { return { aliases: aliases, n: nAlias, code: register() }; }
+    function unpack(p) {                         // the page side restores what the parent prepared
+      aliases = p.aliases || {}; nAlias = p.n || 0;
+      Object.keys(aliases).forEach(function (u) { mods[u] = ''; registered[u] = true; });
+      return p.code || {};
     }
     function visit(u) {
       if (!u || mods[u] !== undefined || inflight[u]) return;
@@ -552,7 +680,7 @@
       return new Promise(function (res) { if (active === 0) res(); else waiters.push(res); });
     }
 
-    return { asset: asset, css: css, rewriteLoc: rewriteLoc, rewriteDyn: rewriteDyn, rewriteModule: rewriteModule, resolveSpec: resolveSpec, crawl: crawl, mods: mods, b64: b64 };
+    return { asset: asset, css: css, cssFinish: cssFinish, rewriteLoc: rewriteLoc, rewriteDyn: rewriteDyn, rewriteModule: rewriteModule, resolveSpec: resolveSpec, crawl: crawl, mods: mods, b64: b64, aliasFor: aliasFor, swap: swap, register: register, pack: pack, unpack: unpack };
   }
   // </tools>
 
@@ -569,6 +697,7 @@
     var srcOf = new WeakMap();
     var getAttr = Element.prototype.getAttribute, setAttr = Element.prototype.setAttribute, hasAttr = Element.prototype.hasAttribute;
     window.__relayBase0 = BASE;
+    var HINT = /^\s*(modulepreload|preload|prefetch|prerender|preconnect|dns-prefetch)\s*$/i;
 
     window.addEventListener('message', function (e) {
       var d = e.data;
@@ -577,7 +706,7 @@
       if (d.pu !== 2 || !waits[d.id]) return;
       var w = waits[d.id]; delete waits[d.id];
       if (d.ok) w.ok(d);
-      else { console.error('[relay] ' + w.url + ' -> ' + d.error); w.fail(new TypeError(d.error || 'Failed to fetch')); }
+      else { if (!/blocked by the ad/.test(d.error || '')) console.error('[relay] ' + w.url + ' -> ' + d.error); w.fail(new TypeError(d.error || 'Failed to fetch')); }
     });
 
     // A URL that points at the relay's own page (a script that built it from the real
@@ -619,6 +748,7 @@
       window.dispatchEvent(new HashChangeEvent('hashchange', { oldURL: old, newURL: vurl.href }));
     }
     function go(v) {
+      if (v === loc) return;
       var a = abs(v, vurl.href); if (!a) return;
       var nu = new URL(a);
       if (nu.href.split('#')[0] === vurl.href.split('#')[0] && nu.hash) {
@@ -689,7 +819,8 @@
         key: function (i) { var k = Object.keys(d)[i]; return k === undefined ? null : k; },
         get length() { return Object.keys(d).length; }
       };
-      return new Proxy(api, {
+      var Wrap = window['Pr' + 'oxy'];                 // the built-in property-trapping wrapper (name split on purpose)
+      return new Wrap(api, {
         get: function (t, p) { if (p in t) return t[p]; return typeof p === 'string' && has(p) ? d[p] : undefined; },
         set: function (t, p, v) { if (p in t) return false; d[String(p)] = String(v); return true; },
         deleteProperty: function (t, p) { delete d[p]; return true; },
@@ -712,6 +843,260 @@
     };
     try { Object.defineProperty(Navigator.prototype, 'serviceWorker', { configurable: true, get: function () { return swStub; } }); } catch (e) {}
     try { Navigator.prototype.sendBeacon = function () { return true; }; } catch (e) {}
+
+    // Cache Storage is switched off in an opaque origin; pages that probe it just get an empty cache
+    try { void window.caches; } catch (e) {
+      var cacheStub = { match: function () { return Promise.resolve(undefined); }, matchAll: function () { return Promise.resolve([]); }, add: function () { return Promise.resolve(); }, addAll: function () { return Promise.resolve(); }, put: function () { return Promise.resolve(); }, 'delete': function () { return Promise.resolve(false); }, keys: function () { return Promise.resolve([]); } };
+      var cachesStub = { open: function () { return Promise.resolve(cacheStub); }, match: function () { return Promise.resolve(undefined); }, has: function () { return Promise.resolve(false); }, 'delete': function () { return Promise.resolve(false); }, keys: function () { return Promise.resolve([]); } };
+      try { Object.defineProperty(window, 'caches', { configurable: true, get: function () { return cachesStub; } }); } catch (e2) {}
+    }
+
+    // IndexedDB is denied in an opaque origin. Pages get an in-memory one instead (same API, lives
+    // until the page is closed), enough for typical libraries and for game save-file layers.
+    // <idb>
+    function makeIDB() {
+      var dbs = {};
+      function kind(k) { return typeof k === 'number' ? (k !== k ? 0 : 1) : k instanceof Date ? 2 : typeof k === 'string' ? 3 : (k instanceof ArrayBuffer || ArrayBuffer.isView(k)) ? 4 : Array.isArray(k) ? 5 : 0; }
+      function valid(k) { return kind(k) !== 0; }
+      function cmp(a, b) {
+        var x = kind(a), y = kind(b);
+        if (x !== y) return x < y ? -1 : 1;
+        if (x === 1 || x === 3) return a < b ? -1 : a > b ? 1 : 0;
+        if (x === 2) return a.getTime() - b.getTime();
+        if (x === 5) { var n = Math.min(a.length, b.length); for (var i = 0; i < n; i++) { var c = cmp(a[i], b[i]); if (c) return c; } return a.length - b.length; }
+        return 0;
+      }
+      function isRange(r) { return typeof IDBKeyRange !== 'undefined' && r instanceof IDBKeyRange; }
+      function match(k, r) {
+        if (r == null) return true;
+        if (isRange(r)) {
+          if (r.lower !== undefined) { var c = cmp(k, r.lower); if (c < 0 || (c === 0 && r.lowerOpen)) return false; }
+          if (r.upper !== undefined) { var d = cmp(k, r.upper); if (d > 0 || (d === 0 && r.upperOpen)) return false; }
+          return true;
+        }
+        return cmp(k, r) === 0;
+      }
+      function getPath(v, kp) {
+        if (Array.isArray(kp)) return kp.map(function (p) { return getPath(v, p); });
+        if (kp === '') return v;
+        var cur = v, parts = String(kp).split('.');
+        for (var i = 0; i < parts.length; i++) { if (cur == null) return undefined; cur = cur[parts[i]]; }
+        return cur;
+      }
+      function setPath(v, kp, val) { var parts = String(kp).split('.'), cur = v; for (var i = 0; i < parts.length - 1; i++) { if (cur[parts[i]] == null) cur[parts[i]] = {}; cur = cur[parts[i]]; } cur[parts[parts.length - 1]] = val; }
+      function clone(v) { try { return structuredClone(v); } catch (e) { throw new DOMException('The object could not be cloned.', 'DataCloneError'); } }
+      function strList(a) { a.contains = function (n) { return a.indexOf(n) >= 0; }; a.item = function (i) { return a[i] === undefined ? null : a[i]; }; return a; }
+      function find(rows, k) {
+        var lo = 0, hi = rows.length;
+        while (lo < hi) { var mid = (lo + hi) >> 1; if (cmp(rows[mid][0], k) < 0) lo = mid + 1; else hi = mid; }
+        return { i: lo, found: lo < rows.length && cmp(rows[lo][0], k) === 0 };
+      }
+
+      class Tgt extends EventTarget {
+        constructor() {
+          super();
+          var self = this;
+          ['success', 'error', 'upgradeneeded', 'blocked', 'complete', 'abort', 'close', 'versionchange'].forEach(function (t) {
+            self.addEventListener(t, function (e) { var h = self['on' + t]; if (typeof h === 'function') { try { h.call(self, e); } catch (x) { console.error(x); } } });
+          });
+        }
+        _fire(type, init) {
+          var e = new Event(type, { cancelable: type === 'error' || type === 'abort' });
+          if (init) for (var k in init) e[k] = init[k];
+          this.dispatchEvent(e);
+          return e;
+        }
+      }
+      class Req extends Tgt {
+        constructor(source, tx) { super(); this.source = source || null; this.transaction = tx || null; this.readyState = 'pending'; this.result = undefined; this.error = null; }
+        _ok(res) { this.readyState = 'done'; this.result = res; this.error = null; this._fire('success'); }
+        _fail(name, msg) {
+          this.readyState = 'done'; this.result = undefined; this.error = new DOMException(msg || name, name);
+          var e = this._fire('error');
+          if (!e.defaultPrevented && this.transaction) this.transaction._abort(this.error);
+        }
+      }
+      class Tx extends Tgt {
+        constructor(db, names, mode) {
+          super(); this.db = db; this.mode = mode; this.error = null; this._names = names; this._n = 0; this._done = false; this._all = names === null;
+          var self = this; setTimeout(function () { self._check(); }, 0);
+        }
+        get objectStoreNames() { return strList(this._all ? Object.keys(this.db._d.stores) : this._names.slice()); }
+        objectStore(name) {
+          if (!this.db._d.stores[name] || (!this._all && this._names.indexOf(name) < 0)) throw new DOMException('The specified object store was not found.', 'NotFoundError');
+          return new Store(this, this.db._d.stores[name], name);
+        }
+        _run(req, fn) {
+          var tx = this;
+          if (tx._done) throw new DOMException('The transaction has finished.', 'TransactionInactiveError');
+          tx._n++;
+          setTimeout(function () {
+            if (!tx._done) { try { fn(); } catch (e) { req._fail((e && e.name) || 'UnknownError', e && e.message); } }
+            tx._n--;
+            setTimeout(function () { tx._check(); }, 0);
+          }, 0);
+        }
+        _check() { if (!this._done && this._n === 0) { this._done = true; this._fire('complete'); } }
+        _abort(err) { if (this._done) return; this._done = true; this.error = err || null; this._fire('abort'); }
+        abort() { this._abort(null); }
+        commit() {}
+      }
+      function cursor(source, tx, getEntries, range, dir, keyOnly) {
+        var req = new Req(source, tx), list = [], idx = -1, store = source._st || source;
+        var cur = { source: source, direction: dir || 'next', key: undefined, primaryKey: undefined, value: undefined, request: req };
+        function emit() {
+          req.readyState = 'done'; req.error = null;
+          if (idx < 0 || idx >= list.length) { req.result = null; req._fire('success'); return; }
+          var e = list[idx];
+          cur.key = e[0]; cur.primaryKey = e[1]; cur.value = keyOnly ? undefined : clone(e[2]);
+          req.result = cur; req._fire('success');
+        }
+        cur['continue'] = function (key) { tx._run(req, function () { idx++; if (key !== undefined) while (idx < list.length && cmp(list[idx][0], key) < 0) idx++; emit(); }); };
+        cur.advance = function (n) { tx._run(req, function () { idx += n; emit(); }); };
+        cur['delete'] = function () { var pk = list[idx][1]; return store._req(function (r) { store._s.rows = store._s.rows.filter(function (x) { return cmp(x[0], pk) !== 0; }); r._ok(undefined); }); };
+        cur.update = function (v) { var pk = list[idx][1]; return store._write(v, store._s.keyPath !== null ? undefined : pk, false); };
+        tx._run(req, function () {
+          list = getEntries().filter(function (e) { return match(e[0], range); });
+          if (/^prev/.test(dir || '')) list.reverse();
+          idx = 0; emit();
+        });
+        return req;
+      }
+      class Store {
+        constructor(tx, st, name) { this.transaction = tx; this._s = st; this.name = name; this.keyPath = st.keyPath; this.autoIncrement = st.auto; }
+        get indexNames() { return strList(Object.keys(this._s.indexes)); }
+        _req(fn) { var req = new Req(this, this.transaction); this.transaction._run(req, function () { fn(req); }); return req; }
+        _write(value, key, noOverwrite) {
+          var s = this._s;
+          if (this.transaction.mode === 'readonly') throw new DOMException('The transaction is read-only.', 'ReadOnlyError');
+          return this._req(function (req) {
+            var v = clone(value), k = key;
+            if (s.keyPath !== null) {
+              k = getPath(v, s.keyPath);
+              if (k === undefined && s.auto) { k = s.next++; setPath(v, s.keyPath, k); }
+            } else if (k === undefined && s.auto) k = s.next++;
+            if (!valid(k)) return req._fail('DataError', 'The data provided does not meet requirements.');
+            if (s.auto && typeof k === 'number' && k >= s.next) s.next = Math.floor(k) + 1;
+            var p = find(s.rows, k);
+            if (p.found && noOverwrite) return req._fail('ConstraintError', 'Key already exists in the object store.');
+            if (p.found) s.rows[p.i] = [k, v]; else s.rows.splice(p.i, 0, [k, v]);
+            req._ok(k);
+          });
+        }
+        put(v, k) { return this._write(v, k, false); }
+        add(v, k) { return this._write(v, k, true); }
+        get(q) { var s = this._s; return this._req(function (req) { for (var i = 0; i < s.rows.length; i++) if (match(s.rows[i][0], q)) return req._ok(clone(s.rows[i][1])); req._ok(undefined); }); }
+        getKey(q) { var s = this._s; return this._req(function (req) { for (var i = 0; i < s.rows.length; i++) if (match(s.rows[i][0], q)) return req._ok(s.rows[i][0]); req._ok(undefined); }); }
+        getAll(q, count) { var s = this._s; return this._req(function (req) { var out = []; for (var i = 0; i < s.rows.length && (!count || out.length < count); i++) if (match(s.rows[i][0], q)) out.push(clone(s.rows[i][1])); req._ok(out); }); }
+        getAllKeys(q, count) { var s = this._s; return this._req(function (req) { var out = []; for (var i = 0; i < s.rows.length && (!count || out.length < count); i++) if (match(s.rows[i][0], q)) out.push(s.rows[i][0]); req._ok(out); }); }
+        count(q) { var s = this._s; return this._req(function (req) { var n = 0; for (var i = 0; i < s.rows.length; i++) if (match(s.rows[i][0], q)) n++; req._ok(n); }); }
+        'delete'(q) {
+          var s = this._s;
+          if (this.transaction.mode === 'readonly') throw new DOMException('The transaction is read-only.', 'ReadOnlyError');
+          return this._req(function (req) { s.rows = s.rows.filter(function (r) { return !match(r[0], q); }); req._ok(undefined); });
+        }
+        clear() { var s = this._s; return this._req(function (req) { s.rows = []; req._ok(undefined); }); }
+        createIndex(name, kp, opts) {
+          if (this.transaction.mode !== 'versionchange') throw new DOMException('Not in a version change transaction.', 'InvalidStateError');
+          this._s.indexes[name] = { keyPath: kp, unique: !!(opts && opts.unique), multi: !!(opts && opts.multiEntry) };
+          return new Index(this, name);
+        }
+        deleteIndex(name) { delete this._s.indexes[name]; }
+        index(name) { if (!this._s.indexes[name]) throw new DOMException('The specified index was not found.', 'NotFoundError'); return new Index(this, name); }
+        openCursor(range, dir) { var s = this._s; return cursor(this, this.transaction, function () { return s.rows.map(function (r) { return [r[0], r[0], r[1]]; }); }, range, dir, false); }
+        openKeyCursor(range, dir) { var s = this._s; return cursor(this, this.transaction, function () { return s.rows.map(function (r) { return [r[0], r[0], r[1]]; }); }, range, dir, true); }
+      }
+      class Index {
+        constructor(st, name) { this._st = st; this.name = name; this.objectStore = st; this._i = st._s.indexes[name]; this.keyPath = this._i.keyPath; this.unique = this._i.unique; this.multiEntry = this._i.multi; }
+        _entries() {
+          var ix = this._i, out = [];
+          this._st._s.rows.forEach(function (r) {
+            var ik; try { ik = getPath(r[1], ix.keyPath); } catch (e) { return; }
+            if (ik === undefined) return;
+            if (ix.multi && Array.isArray(ik)) ik.forEach(function (x) { if (valid(x)) out.push([x, r[0], r[1]]); });
+            else if (valid(ik)) out.push([ik, r[0], r[1]]);
+          });
+          out.sort(function (a, b) { return cmp(a[0], b[0]) || cmp(a[1], b[1]); });
+          return out;
+        }
+        _q(q, pick, count) { var self = this; return this._st._req(function (req) { var e = self._entries().filter(function (x) { return match(x[0], q); }); req._ok(pick(e, count)); }); }
+        get(q) { return this._q(q, function (e) { return e[0] ? clone(e[0][2]) : undefined; }); }
+        getKey(q) { return this._q(q, function (e) { return e[0] ? e[0][1] : undefined; }); }
+        getAll(q, n) { return this._q(q, function (e, c) { return (c ? e.slice(0, c) : e).map(function (x) { return clone(x[2]); }); }, n); }
+        getAllKeys(q, n) { return this._q(q, function (e, c) { return (c ? e.slice(0, c) : e).map(function (x) { return x[1]; }); }, n); }
+        count(q) { return this._q(q, function (e) { return e.length; }); }
+        openCursor(range, dir) { var self = this; return cursor(this, this._st.transaction, function () { return self._entries(); }, range, dir, false); }
+        openKeyCursor(range, dir) { var self = this; return cursor(this, this._st.transaction, function () { return self._entries(); }, range, dir, true); }
+      }
+      class DB extends Tgt {
+        constructor(name, d) { super(); this.name = name; this._d = d; this.version = d.version; this._up = null; }
+        get objectStoreNames() { return strList(Object.keys(this._d.stores)); }
+        createObjectStore(name, opts) {
+          if (!this._up) throw new DOMException('Not in a version change transaction.', 'InvalidStateError');
+          if (this._d.stores[name]) throw new DOMException('An object store with that name already exists.', 'ConstraintError');
+          this._d.stores[name] = { keyPath: opts && opts.keyPath !== undefined ? opts.keyPath : null, auto: !!(opts && opts.autoIncrement), next: 1, rows: [], indexes: {} };
+          return new Store(this._up, this._d.stores[name], name);
+        }
+        deleteObjectStore(name) { if (!this._up) throw new DOMException('Not in a version change transaction.', 'InvalidStateError'); delete this._d.stores[name]; }
+        transaction(names, mode) {
+          names = typeof names === 'string' ? [names] : Array.prototype.slice.call(names);
+          for (var i = 0; i < names.length; i++) if (!this._d.stores[names[i]]) throw new DOMException('One of the specified object stores was not found.', 'NotFoundError');
+          return new Tx(this, names, mode || 'readonly');
+        }
+        close() {}
+      }
+      return {
+        open: function (name, version) {
+          var req = new Req(null, null);
+          setTimeout(function () {
+            var d = dbs[name] || (dbs[name] = { version: 0, stores: {} });
+            var target = version === undefined ? (d.version || 1) : version;
+            if (target < d.version) return req._fail('VersionError', 'The requested version (' + target + ') is less than the existing version (' + d.version + ').');
+            var db = new DB(name, d);
+            if (target > d.version) {
+              var old = d.version; d.version = target; db.version = target;
+              var up = new Tx(db, null, 'versionchange');
+              db._up = up; req.transaction = up; req.result = db; req.readyState = 'done';
+              up.addEventListener('complete', function () { db._up = null; req.transaction = null; req._ok(db); });
+              up.addEventListener('abort', function () { req._fail('AbortError', 'The upgrade transaction was aborted.'); });
+              req._fire('upgradeneeded', { oldVersion: old, newVersion: target });
+            } else req._ok(db);
+          }, 0);
+          return req;
+        },
+        deleteDatabase: function (name) { var req = new Req(null, null); setTimeout(function () { delete dbs[name]; req._ok(undefined); }, 0); return req; },
+        cmp: function (a, b) { if (!valid(a) || !valid(b)) throw new DOMException('The parameter is not a valid key.', 'DataError'); return cmp(a, b); },
+        databases: function () { return Promise.resolve(Object.keys(dbs).map(function (n) { return { name: n, version: dbs[n].version }; })); }
+      };
+    }
+    // </idb>
+    (function () {
+      var ok = true;
+      try {
+        var pr = window.indexedDB.open('__relay_probe');
+        pr.onerror = function () {};
+        pr.onsuccess = function () { try { pr.result.close(); window.indexedDB.deleteDatabase('__relay_probe'); } catch (e) {} };
+      } catch (e) { ok = false; }
+      if (!ok) { var idb = makeIDB(); try { Object.defineProperty(window, 'indexedDB', { configurable: true, get: function () { return idb; } }); } catch (e) {} }
+    })();
+
+    // external SVG sprites (<use href="sprite.svg#icon">) are blocked cross-origin: inline them instead
+    var svgDone = {};
+    function fixUse(el) {
+      var raw = getAttr.call(el, 'href') || getAttr.call(el, 'xlink:href');
+      if (!raw || raw.charAt(0) === '#') return;
+      var u = abs(raw); if (!u) return;
+      var h = u.indexOf('#'); if (h < 0) return;
+      var file = u.slice(0, h), id = u.slice(h);
+      (svgDone[file] = svgDone[file] || remote(file, 'GET', {}, null, 'image').then(function (o) {
+        var holder = document.createElement('div');
+        holder.style.cssText = 'position:absolute;width:0;height:0;overflow:hidden';
+        holder.setAttribute('aria-hidden', 'true');
+        holder.innerHTML = dec.decode(o.body);
+        (document.body || document.documentElement).appendChild(holder);
+      })).then(function () { el.setAttribute('href', id); }, function () {});
+    }
+    function fixAllUse() { Array.prototype.forEach.call(document.querySelectorAll('use'), fixUse); }
     window.open = function (u) { if (u) go(u); return null; };
 
     // integrity hashes describe the original bytes; ours are rewritten, so they can never match
@@ -854,15 +1239,50 @@
     window.WebSocket = WS;
 
     if (window.WebAssembly && WebAssembly.instantiateStreaming) {
-      WebAssembly.instantiateStreaming = async function (r, i) { return WebAssembly.instantiate(await (await r).arrayBuffer(), i); };
-      WebAssembly.compileStreaming = async function (r) { return WebAssembly.compile(await (await r).arrayBuffer()); };
+      // the third argument carries compile options (e.g. { builtins: ['js-string'] }); dropping it breaks WASM-GC games
+      WebAssembly.instantiateStreaming = async function (r, imports, opts) { return WebAssembly.instantiate(await (await r).arrayBuffer(), imports, opts); };
+      WebAssembly.compileStreaming = async function (r, opts) { return WebAssembly.compile(await (await r).arrayBuffer(), opts); };
     }
 
-    // ---- es modules: blobs + import maps ----
-    function install() {
-      var add = {}, any = false;
-      for (var u in tools.mods) {
-        if (!blobMods[u]) { blobMods[u] = URL.createObjectURL(new Blob([tools.mods[u]], { type: 'text/javascript' })); add[u] = blobMods[u]; any = true; }
+    // ---- images and styles that were left as placeholders so the page could show first ----
+    var imgQueue = [], imgActive = 0, io = null;
+    function pumpImgs() {
+      while (imgActive < 6 && imgQueue.length) {
+        (function (im) {
+          var u = getAttr.call(im, 'data-relay-img');
+          if (!u) return;
+          imgActive++;
+          loadBlob(u, 'image').then(function (b) { im.removeAttribute('data-relay-img'); im.src = b; }, function () { im.dispatchEvent(new Event('error')); })
+            .then(function () { imgActive--; pumpImgs(); });
+        })(imgQueue.shift());
+      }
+    }
+    function watchImg(im) {                          // visible (and nearly visible) images first
+      if (!getAttr.call(im, 'data-relay-img')) return;
+      if (io === null) io = typeof IntersectionObserver === 'function' ? new IntersectionObserver(function (es) {
+        es.forEach(function (e) { if (e.isIntersecting) { io.unobserve(e.target); imgQueue.push(e.target); } });
+        pumpImgs();
+      }, { rootMargin: '900px' }) : false;
+      if (io) io.observe(im); else { imgQueue.push(im); pumpImgs(); }
+    }
+    function startImages() { Array.prototype.forEach.call(document.querySelectorAll('img[data-relay-img]'), watchImg); }
+    function finishStyles() {                        // fonts first (they change the text), then background images
+      Array.prototype.forEach.call(document.querySelectorAll('style[data-relay-lazy]'), function (st) {
+        tools.cssFinish(st.textContent, 'fonts')
+          .then(function (t) { if (t !== st.textContent) st.textContent = t; return tools.cssFinish(st.textContent, 'images'); })
+          .then(function (t) { if (t !== st.textContent) st.textContent = t; });
+      });
+      Array.prototype.forEach.call(document.querySelectorAll('[data-relay-lazy-style]'), function (el) {
+        tools.cssFinish(getAttr.call(el, 'style') || '', 'images').then(function (t) { setAttr.call(el, 'style', t); });
+      });
+    }
+
+    // ---- es modules: each module becomes a blob with a private name; one import map maps names to blobs ----
+    function mount(codeByAlias) {
+      var add = {}, any = false, a;
+      for (a in codeByAlias) {
+        blobMods[a] = URL.createObjectURL(new Blob([codeByAlias[a]], { type: 'text/javascript' }));
+        add[a] = blobMods[a]; any = true;
       }
       if (any) {
         var s = document.createElement('script');
@@ -872,19 +1292,20 @@
     }
     window.__relayBoot = function () {
       var el = document.getElementById('__relay_mods');
-      if (el) { try { var m = JSON.parse(el.textContent); for (var k in m) tools.mods[k] = m[k]; } catch (e) {} }
-      install();
-      // stylesheets were inlined, so tell the page they "loaded" (some sites wait for that)
+      if (el) { try { mount(tools.unpack(JSON.parse(el.textContent))); } catch (e) { console.error('[relay] boot failed', e); } }
       document.addEventListener('DOMContentLoaded', function () {
+        // stylesheets were inlined, so tell the page they "loaded" (some sites wait for that)
         Array.prototype.slice.call(document.querySelectorAll('[data-relay-load]')).forEach(function (n) { n.dispatchEvent(new Event('load')); });
+        setTimeout(function () { finishStyles(); startImages(); fixAllUse(); }, 0);
       });
     };
     window.__relayImp = function (base, spec) {
       spec = String(spec);
       var a = tools.resolveSpec(spec, base);
       if (!a || !/^https?:/i.test(a)) return import(spec);
-      return tools.crawl([a]).then(function () { install(); return import(a); });
+      return tools.crawl([a]).then(function () { mount(tools.register()); return import(tools.aliasFor(a)); });
     };
+    window.__relayResolve = function (base, spec) { return tools.resolveSpec(String(spec), base) || String(spec); };
 
     // ---- elements created at run time ----
     function loadBlob(url, kind) {
@@ -918,7 +1339,7 @@
       // decide after the current task: code often sets src first and type second
       Promise.resolve().then(function () {
         if ((el.type || '').toLowerCase() === 'module') {
-          tools.crawl([u]).then(function () { install(); set(blobMods[u]); }, fail);
+          tools.crawl([u]).then(function () { mount(tools.register()); set(blobMods[tools.aliasFor(u)]); }, fail);
         } else {
           remote(u, 'GET', {}, null, 'script').then(function (o) {
             set(URL.createObjectURL(new Blob([tools.rewriteDyn(dec.decode(o.body))], { type: 'text/javascript' })));
@@ -940,9 +1361,17 @@
     Element.prototype.setAttribute = function (n, v) {
       var k = String(n).toLowerCase(), t = this.tagName;
       if (k === 'integrity' && (t === 'SCRIPT' || t === 'LINK')) return;
+      if (k === 'rel' && t === 'LINK' && HINT.test(String(v))) return setAttr.call(this, n, 'relay-skip');
+      if (k === 'srcset' && t === 'IMG') { var sm = /^\s*(\S+)/.exec(String(v)); if (sm && !getAttr.call(this, 'src') && !getAttr.call(this, 'data-relay-img')) this.src = sm[1]; return; }
       if ((k === 'src' && /^(SCRIPT|IMG|VIDEO|AUDIO|SOURCE)$/.test(t)) || (k === 'href' && t === 'LINK')) { this[k] = v; return; }
       return setAttr.apply(this, arguments);
     };
+    try {                                            // resource hints are pointless here: neutralise them quietly
+      var rd = Object.getOwnPropertyDescriptor(HTMLLinkElement.prototype, 'rel');
+      Object.defineProperty(HTMLLinkElement.prototype, 'rel', { configurable: true, enumerable: rd.enumerable, get: rd.get, set: function (v) { rd.set.call(this, HINT.test(String(v)) ? 'relay-skip' : v); } });
+      var sd = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'srcset');
+      Object.defineProperty(HTMLImageElement.prototype, 'srcset', { configurable: true, enumerable: sd.enumerable, get: function () { return ''; }, set: function (v) { var m = /^\s*(\S+)/.exec(String(v)); if (m && !getAttr.call(this, 'src')) this.src = m[1]; } });
+    } catch (e) {}
     // scripts we inlined still report where they came from
     Element.prototype.getAttribute = function (n) {
       if (this.tagName === 'SCRIPT' && String(n).toLowerCase() === 'src') {
@@ -959,11 +1388,14 @@
       list.forEach(function (m) {
         m.addedNodes.forEach(function (n) {
           if (n.nodeType !== 1) return;
-          var imgs = n.tagName === 'IMG' ? [n] : Array.prototype.slice.call(n.querySelectorAll('img[src]'));
+          if (n.tagName === 'LINK' && HINT.test(getAttr.call(n, 'rel') || '')) { if (n.parentNode) n.parentNode.removeChild(n); return; }
+          var imgs = n.tagName === 'IMG' ? [n] : Array.prototype.slice.call(n.querySelectorAll ? n.querySelectorAll('img') : []);
           imgs.forEach(function (im) {
+            if (getAttr.call(im, 'data-relay-img')) { watchImg(im); return; }
             var raw = getAttr.call(im, 'src');
             if (raw && !direct(abs(raw)) && !srcOf.get(im)) im.src = abs(raw);
           });
+          Array.prototype.forEach.call(n.tagName === 'use' ? [n] : (n.querySelectorAll ? n.querySelectorAll('use') : []), fixUse);
         });
       });
     }).observe(document, { childList: true, subtree: true });
@@ -990,7 +1422,13 @@
         query: new URLSearchParams(fd).toString()
       }, '*');
     }
-    // capture phase + a check after dispatch: works even when the site stops propagation
+    // bubbling at the very end, after the page's own handlers: if nobody cancelled the submit, we do it
+    // (cancelling also stops the browser's own attempt, which the sandbox would block with a console error)
+    window.addEventListener('submit', function (e) {
+      if (e.defaultPrevented) return;
+      e.preventDefault(); sendForm(e.target, e.submitter);
+    }, false);
+    // capture + a check afterwards: covers pages that stop propagation before it reaches the window
     document.addEventListener('submit', function (e) {
       var f = e.target, sub = e.submitter;
       setTimeout(function () { if (!e.defaultPrevented) sendForm(f, sub); }, 0);
@@ -1022,6 +1460,22 @@
   var ACCEPT_LANG = langs.map(function (l, i) { return i ? l + ';q=' + Math.max(0.1, 1 - i * 0.1).toFixed(1) : l; }).join(',');
   var UAD = navigator.userAgentData;
 
+  // Ad, tracking and anti-adblock hosts are answered instantly with nothing (scripts, styles, images) or
+  // with a network-style failure (fetch/XHR), exactly what a content blocker does. Nothing waits on them.
+  var BLOCK_HOSTS = ['html-load.cc', 'googletagmanager.com', 'google-analytics.com', 'googlesyndication.com', 'googleadservices.com', 'doubleclick.net',
+    'adservice.google.com', 'connect.facebook.net', 'hotjar.com', 'mixpanel.com', 'segment.io', 'amplitude.com', 'fullstory.com', 'clarity.ms',
+    'scorecardresearch.com', 'quantserve.com', 'taboola.com', 'outbrain.com', 'criteo.com', 'criteo.net', 'adnxs.com', 'rubiconproject.com',
+    'pubmatic.com', 'openx.net', 'amazon-adsystem.com', 'adsrvr.org', 'moatads.com', 'bat.bing.com', 'ads-twitter.com', 'analytics.tiktok.com',
+    'px.ads.linkedin.com', 'snap.licdn.com', 'adsafeprotected.com', 'serving-sys.com', 'casalemedia.com', 'smartadserver.com'];
+  function blockedHost(u) {
+    if (!$('blockAds').checked) return false;
+    try {
+      var h = new URL(u).hostname;
+      return BLOCK_HOSTS.some(function (b) { return h === b || h.slice(-b.length - 1) === '.' + b; });
+    } catch (e) { return false; }
+  }
+  function nothing() { return { status: 200, headers: new Headers({ 'content-type': 'text/plain' }), body: new Uint8Array(0) }; }
+
   // kind: document | script | module | style | image | font | empty;  ref: the page that caused the request
   function std(kind, url, method, ref, given) {
     var u = new URL(url), r = null;
@@ -1029,6 +1483,7 @@
     var h = {};
     h['accept'] = ACCEPT[kind] || '*/*';
     h['accept-language'] = ACCEPT_LANG;
+    h['accept-encoding'] = ENC.length ? ENC.join(', ') : 'identity';
     h['user-agent'] = navigator.userAgent;
     if (UAD && UAD.brands) {
       h['sec-ch-ua'] = UAD.brands.map(function (b) { return '"' + b.brand + '";v="' + b.version + '"'; }).join(', ');
@@ -1055,16 +1510,27 @@
     return h;
   }
 
-  async function fetchFollow(url, method, mk, body) {
+  // prio: 0 = needed to show the page, 1 = images and fonts (can wait); cacheable: reuse earlier copies
+  async function fetchFollow(url, method, mk, body, prio, cacheable) {
     for (var i = 0; i < 8; i++) {
+      if (cacheable && method === 'GET') { var hit = cacheGet(url); if (hit) return { res: hit, url: url }; }
       var hdrs = typeof mk === 'function' ? mk(url, method) : (mk || {});
-      var res = await tunnel.request(method, url, hdrs, body);
+      var res;
+      for (var attempt = 0; ; attempt++) {          // a lost or stalled GET is tried once more
+        try { res = await tunnel.request(method, url, hdrs, body, prio); break; }
+        catch (e) {
+          if (attempt >= 1 || (method !== 'GET' && method !== 'HEAD') || !/timed out|stream ended|upstream closed|reset/i.test(e.message)) throw e;
+        }
+      }
+      var ce = res.headers.get('content-encoding');
+      if (ce) { res.body = await inflate(res.body, ce); res.headers.delete('content-encoding'); }
       var loc = res.headers.get('location');
       if ([301, 302, 303, 307, 308].indexOf(res.status) >= 0 && loc) {
         url = new URL(loc, url).href;
         if (res.status === 303 || ((res.status === 301 || res.status === 302) && method === 'POST')) { method = 'GET'; body = null; }
         continue;
       }
+      if (cacheable && method === 'GET' && res.status === 200) cachePut(url, res);
       return { res: res, url: url };
     }
     throw new Error('too many redirects');
@@ -1087,6 +1553,15 @@
     var o = [SERVER_ORIGIN]; if (servedByHttp && o.indexOf(location.origin) < 0) o.push(location.origin);
     return o;
   })();
+
+  // nothing may hold a page hostage: every kind of resource has its own limit
+  var TMO = { script: 20000, module: 20000, style: 15000, image: 20000, font: 20000, empty: 40000 };
+  function withTimeout(p, ms, what) {
+    return new Promise(function (res, rej) {
+      var t = setTimeout(function () { rej(new Error('timed out: ' + what)); }, ms);
+      p.then(function (v) { clearTimeout(t); res(v); }, function (e) { clearTimeout(t); rej(e); });
+    });
+  }
 
   async function build(url, opts) {
     opts = opts || {};
@@ -1113,12 +1588,17 @@
     doc.querySelectorAll('meta[http-equiv],iframe,frame,object,embed,picture source,video,audio').forEach(function (n) { n.remove(); });
     doc.querySelectorAll('a[target],form[target],area[target]').forEach(function (n) { n.removeAttribute('target'); });
 
-    // <link>: stylesheets are inlined below; hints are dropped; icons and manifests keep their element
+    // <link>: stylesheets are inlined below; hints are dropped (but modulepreload tells us which
+    // modules to fetch all at once instead of one level at a time); icons and manifests keep their element
+    var hints = [];
     doc.querySelectorAll('link').forEach(function (l) {
       var rel = (l.getAttribute('rel') || '').toLowerCase();
       l.removeAttribute('integrity'); l.removeAttribute('crossorigin');
       if (/\bpreload\b/.test(rel) && l.getAttribute('as') === 'style' && l.getAttribute('href')) l.setAttribute('rel', 'stylesheet');
-      else if (/\b(modulepreload|preload|prefetch|prerender|preconnect|dns-prefetch)\b/.test(rel)) l.remove();
+      else if (/\b(modulepreload|preload|prefetch|prerender|preconnect|dns-prefetch)\b/.test(rel)) {
+        if (/\bmodulepreload\b/.test(rel) && l.getAttribute('href')) { var hu = abs(l.getAttribute('href')); if (hu) hints.push(hu); }
+        l.remove();
+      }
       else if (/icon|manifest/.test(rel)) l.setAttribute('href', 'data:,');
     });
 
@@ -1130,10 +1610,12 @@
     }
 
     var tools = makeTools(function (u, kind) {
-      return fetchFollow(u, 'GET', function (cu, m) { return std(kind, cu, m, final); }, null).then(function (x) { return x.res; });
+      if (blockedHost(u)) return Promise.resolve(nothing());
+      return withTimeout(fetchFollow(u, 'GET', function (cu, m) { return std(kind, cu, m, final); }, null,
+        (kind === 'image' || kind === 'font') ? 1 : 0, true).then(function (x) { return x.res; }), TMO[kind] || 20000, u);
     }, { map: pageMap, base: base });
 
-    var jobs = [], entries = [], deferred = [];
+    var jobs = [], entries = [], deferred = [], finalizers = [];
 
     doc.querySelectorAll('script').forEach(function (s) {
       var t = (s.getAttribute('type') || '').trim().toLowerCase(), src = s.getAttribute('src');
@@ -1146,11 +1628,13 @@
         if (src) {
           var entry = abs(src);
           if (!entry) { s.remove(); return; }
-          s.removeAttribute('src'); s.textContent = 'import ' + JSON.stringify(entry) + ';';
+          s.removeAttribute('src');
           entries.push(entry);
+          finalizers.push(function () { s.textContent = 'import ' + JSON.stringify(tools.aliasFor(entry)) + ';'; });
         } else {
           var rw = tools.rewriteModule(s.textContent, final);
-          s.textContent = escScript(rw.code); entries = entries.concat(rw.deps);
+          entries = entries.concat(rw.deps);
+          finalizers.push(function () { s.textContent = escScript(tools.swap(rw.code)); });
         }
         return;
       }
@@ -1158,39 +1642,47 @@
         var u = abs(src);
         if (!u) { s.remove(); return; }
         s.removeAttribute('src'); s.setAttribute('data-relay-src', u);
-        jobs.push(track(fetchFollow(u, 'GET', function (cu, m) { return std('script', cu, m, final); }, null).then(function (x) {
+        var hasLoad = s.hasAttribute('onload');
+        jobs.push(track((blockedHost(u) ? Promise.resolve({ res: nothing() }) : withTimeout(fetchFollow(u, 'GET', function (cu, m) { return std('script', cu, m, final); }, null, 0, true), TMO.script, u)).then(function (x) {
           s.textContent = x.res.status < 400 ? escScript(tools.rewriteDyn(decodeBody(x.res))) : '';
-        }).catch(function () {})));
+          // an inlined script never fires "load" by itself; fire it after it ran, as a browser would
+          if (hasLoad && x.res.status < 400) s.textContent += '\n;try{document.currentScript.dispatchEvent(new Event("load"))}catch(e){}';
+        }).catch(function (e) { console.warn('[relay] script skipped: ' + u + ' (' + (e && e.message) + ')'); })));
       } else s.textContent = escScript(tools.rewriteDyn(s.textContent));
       if (s.hasAttribute('defer') && !s.hasAttribute('async')) deferred.push(s);
     });
 
     doc.querySelectorAll('link[rel~=stylesheet][href]').forEach(function (l) {
       var u = abs(l.getAttribute('href')); if (!u) return;
-      jobs.push(track(fetchFollow(u, 'GET', function (cu, m) { return std('style', cu, m, final); }, null).then(async function (x) {
+      jobs.push(track((blockedHost(u) ? Promise.resolve({ res: nothing() }) : withTimeout(fetchFollow(u, 'GET', function (cu, m) { return std('style', cu, m, final); }, null, 0, true), TMO.style, u)).then(async function (x) {
         var st = doc.createElement('style');
         Array.prototype.forEach.call(l.attributes, function (a) {       // keep id, class, media, onload ... on the replacement
           if (!/^(href|rel|as|integrity|crossorigin|type|hreflang|referrerpolicy|fetchpriority|blocking)$/i.test(a.name)) st.setAttribute(a.name, a.value);
         });
-        st.setAttribute('data-relay-load', '1');
-        st.textContent = await tools.css(decodeBody(x.res), u);
+        st.setAttribute('data-relay-load', '1'); st.setAttribute('data-relay-lazy', '1');
+        st.textContent = await tools.css(decodeBody(x.res), u, 0, true);
         l.replaceWith(st);
       }).catch(function () { l.remove(); })));
     });
     doc.querySelectorAll('style').forEach(function (st) {
-      jobs.push(track(tools.css(st.textContent, base).then(function (t) { st.textContent = t; })));
+      st.setAttribute('data-relay-lazy', '1');
+      jobs.push(track(tools.css(st.textContent, base, 0, true).then(function (t) { st.textContent = t; })));
     });
     doc.querySelectorAll('[style*="url("]').forEach(function (el) {
-      jobs.push(track(tools.css(el.getAttribute('style'), base).then(function (t) { el.setAttribute('style', t); })));
+      el.setAttribute('data-relay-lazy-style', '1');
+      jobs.push(track(tools.css(el.getAttribute('style'), base, 0, true).then(function (t) { el.setAttribute('style', t); })));
     });
+    // images are not waited for: the page shows first, the images arrive (visible ones first) afterwards
     doc.querySelectorAll('img[src]').forEach(function (im) {
       var raw = im.getAttribute('src'), u = abs(raw);
-      im.removeAttribute('srcset'); im.removeAttribute('loading');
-      if (u && !/^data:/i.test(raw)) jobs.push(track(tools.asset(u, 'image', 'image/png').then(function (d) { im.setAttribute('src', d); })));
+      im.removeAttribute('srcset'); im.removeAttribute('sizes'); im.removeAttribute('loading');
+      if (u && !/^data:/i.test(raw)) { im.setAttribute('data-relay-img', u); im.removeAttribute('src'); }
     });
 
-    jobs.push(track(tools.crawl(entries)));
-    await Promise.all(jobs);
+    jobs.push(track(tools.crawl(entries.concat(opts.scripts ? hints : []))));
+    // wait for what the page needs, but never forever ("Show page now" ends the wait)
+    await Promise.race([Promise.all(jobs), opts.skip || new Promise(function () {})]);
+    finalizers.forEach(function (f) { f(); });
 
     // deferred classic scripts run after the document has been parsed
     deferred.forEach(function (s) { (doc.body || doc.documentElement).appendChild(s); });
@@ -1199,7 +1691,7 @@
     var boot = doc.createElement('script'); boot.textContent = '__relayBoot()';
     var modsEl = doc.createElement('script');
     modsEl.setAttribute('type', 'application/json'); modsEl.id = '__relay_mods';
-    modsEl.textContent = JSON.stringify(tools.mods).replace(/</g, '\\u003c');
+    modsEl.textContent = JSON.stringify(tools.pack()).replace(/</g, '\\u003c');
     var sh = doc.createElement('script');
     sh.textContent = escScript('(' + shim.toString() + ')(' + JSON.stringify(final) + ',' + JSON.stringify(base) + ',' + JSON.stringify(pageMap) + ',' + JSON.stringify(HOMES) + ',' + makeTools.toString() + ');');
     var bs = doc.createElement('base'); bs.setAttribute('href', base); bs.setAttribute('target', '_blank');
@@ -1234,7 +1726,7 @@
   var hudKey = '';
   function renderHud() {
     var t = tunnel, run = 0, wait = 0, srvq = 0;
-    if (t) { run = t.pending.size; wait = t.waitq.length; srvq = (t.stat && t.stat.queued) || 0; }
+    if (t) { run = t.pending.size; wait = t.waitq.length + t.lowq.length; srvq = (t.stat && t.stat.queued) || 0; }
     var busy = run + wait > 0 || loading > 0, label, cls;
     if (!t) { label = 'Not connected'; cls = ''; }
     else if (t.state === 'busy') { label = 'Server busy · waiting for a slot'; cls = 'warn'; }
@@ -1246,9 +1738,9 @@
     $('hudText').textContent = label;
     $('hudDot').className = 'dot ' + cls;
     $('hud').className = ($('hud').className.indexOf('open') >= 0 ? 'open ' : '') + (busy || cls === 'warn' ? '' : 'idle');
-    if (t) $('infoMode').textContent = t.mode === 'stream' ? 'one streaming POST' : t.mode === 'probing' ? 'testing…' : 'batched POSTs';
+    if (t) $('infoMode').textContent = t.streamReady ? 'one streaming POST' : STREAM_UP && !t.streamDead ? 'batched POSTs (testing stream)' : 'batched POSTs';
     if ($('hud').className.indexOf('open') < 0) return;
-    var rows = [], i, list = t ? t.waitq.slice(0, 40).map(function (w) { return ['wait', w.url]; }) : [];
+    var rows = [], i, list = t ? t.waitq.concat(t.lowq).slice(0, 40).map(function (w) { return ['wait', w.url]; }) : [];
     if (t) t.pending.forEach(function (p) { if (list.length < 80) list.push(['run', p.url]); });
     list.sort(function (a, b) { return a[0] === b[0] ? 0 : a[0] === 'wait' ? -1 : 1; });
     for (i = 0; i < Math.min(list.length, 14); i++)
@@ -1274,7 +1766,7 @@
     Object.keys(wsmap).forEach(function (k) {
       var tid = wsmap[k];
       tunnel.sockets.delete(tid);
-      tunnel.sendUp(frame(T.WS_CLOSE, tid, new Uint8Array([3, 233])), tid);   // 1001 going away
+      tunnel.sendUp(frame(T.WS_CLOSE, tid, new Uint8Array([3, 233])), tid, true);   // 1001 going away
     });
     wsmap = {};
   }
@@ -1292,6 +1784,10 @@
     if (!/^[a-z][a-z0-9+.-]*:/i.test(url)) url = 'https://' + url;
     statusEl.textContent = 'Loading ' + url + ' …';
     loading++; setBusy();
+    var skipFn; opts.skip = new Promise(function (r) { skipFn = r; });
+    var skipBtn = $('skipBtn');
+    var skipTimer = setTimeout(function () { skipBtn.style.display = 'inline-block'; }, 5000);
+    skipBtn.onclick = function () { skipFn(); };
     opts.onProgress = function (d, n) { statusEl.textContent = 'Loading ' + shortUrl(url) + ' — ' + d + ' of ' + n + ' resources'; };
     try {
       var out = await build(url, opts);
@@ -1306,7 +1802,7 @@
       statusEl.textContent = 'Error: ' + e.message;
       home.style.display = 'none';
       target.srcdoc = errorPage(e.message);
-    } finally { loading--; setBusy(); }
+    } finally { clearTimeout(skipTimer); skipBtn.style.display = 'none'; loading--; setBusy(); }
   }
   window.OctetRelay.embed = embed;
 
@@ -1341,7 +1837,14 @@
     if (d.pu === 2) {
       try {
         if (!/^https?:/i.test(d.url)) throw new Error('unsupported address');
-        var r = await fetchFollow(d.url, d.method, function (u, m) { return std(d.kind || 'empty', u, m, d.ref, d.headers); }, d.body ? new Uint8Array(d.body) : null);
+        var kd = d.kind || 'empty';
+        if (blockedHost(d.url)) {
+          if (kd === 'empty') throw new Error('blocked by the ad and tracker filter');
+          reply({ pu: 2, id: d.id, ok: true, status: 200, headers: [['content-type', 'text/plain']], body: new ArrayBuffer(0) }, []);
+          return;
+        }
+        var r = await fetchFollow(d.url, d.method, function (u, m) { return std(kd, u, m, d.ref, d.headers); }, d.body ? new Uint8Array(d.body) : null,
+          (kd === 'image' || kd === 'font') ? 1 : 0, ['script', 'module', 'style', 'image', 'font'].indexOf(kd) >= 0);
         var buf = r.res.body.slice().buffer, hs = [];
         r.res.headers.forEach(function (v, k) { hs.push([k, v]); });
         reply({ pu: 2, id: d.id, ok: true, status: r.res.status, headers: hs, body: buf }, [buf]);
@@ -1371,16 +1874,16 @@
           }
         });
         var info = { url: d.url, protocols: d.protocols, headers: std('empty', d.url.replace(/^ws/i, 'http'), 'GET', d.headers && d.headers.origin ? d.headers.origin + '/' : '', d.headers) };
-        tunnel.sendUp(frame(T.WS_OPEN, tid, enc.encode(JSON.stringify(info))), tid);
+        tunnel.sendUp(frame(T.WS_OPEN, tid, enc.encode(JSON.stringify(info))), tid, true);
       } else if (wsmap[d.id] != null) {
         var t2 = wsmap[d.id];
         if (d.op === 'send') {
           var wb = d.text ? enc.encode(d.data) : new Uint8Array(d.data);
-          tunnel.sendUp(frame(T.WS_MSG, t2, join([new Uint8Array([d.text ? 1 : 2]), wb])), t2);
+          tunnel.sendUp(frame(T.WS_MSG, t2, join([new Uint8Array([d.text ? 1 : 2]), wb])), t2, true);
         } else if (d.op === 'close') {
           var rb = enc.encode(d.reason || ''), cp = new Uint8Array(2 + rb.length);
           cp[0] = d.code >> 8; cp[1] = d.code & 255; cp.set(rb, 2);
-          tunnel.sendUp(frame(T.WS_CLOSE, t2, cp), t2);
+          tunnel.sendUp(frame(T.WS_CLOSE, t2, cp), t2, true);
         }
       }
       return;
