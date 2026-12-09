@@ -70,6 +70,10 @@
         .switch input:checked + span { background:var(--accent); }
         .switch input:checked + span::before { transform:translateX(18px); }
         .info { margin-top:8px; padding-top:10px; border-top:1px solid var(--line); color:var(--dim); font-size:12px; word-break:break-all; }
+        .relay-tests { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
+        .relay-tests button { border:1px solid var(--line); border-radius:7px; padding:6px 8px; background:var(--panel2); color:var(--text); font:inherit; cursor:pointer; }
+        .relay-tests button:disabled { opacity:.5; cursor:default; }
+        #testResult { margin-top:7px; color:var(--dim); font-size:12px; line-height:1.4; overflow-wrap:anywhere; }
       </style>
 
       <div id="topbar">
@@ -108,8 +112,10 @@
           <h3>Settings</h3>
           <div class="opt"><div>Run site scripts<small>Needed by most modern sites</small></div><label class="switch"><input type="checkbox" id="scripts" checked="checked" /><span></span></label></div>
           <div class="opt"><div>Block ads &amp; trackers<small>Faster pages, fewer stuck loads</small></div><label class="switch"><input type="checkbox" id="blockAds" checked="checked" /><span></span></label></div>
-          <div class="opt" id="storeOpt"><div>Real storage<small>localStorage &amp; IndexedDB. Only when this file is served by your relay itself</small></div><label class="switch"><input type="checkbox" id="storage" /><span></span></label></div>
+          <div class="opt disabled" id="storeOpt"><div>Real storage<small>Unavailable in isolated pages</small></div><label class="switch"><input type="checkbox" id="storage" disabled="disabled" /><span></span></label></div>
           <div class="info"><div>Relay: <span id="infoServer"></span></div><div>Upload channel: <span id="infoMode">-</span></div></div>
+          <div class="relay-tests"><button id="testConnection" type="button">Test connection</button><button id="testStreaming" type="button">Test streaming upload</button></div>
+          <div id="testResult" role="status" aria-live="polite"></div>
         </div>
       </div>
       <div id="statusBar"><span id="status">Ready</span><button id="skipBtn">Show page now</button></div>
@@ -222,7 +228,7 @@
     this.inflight = 0;
     this.laneO = { out: [], busy: 0, max: 1, scheduled: false, until: 0 };   // ordered lane (websocket frames)
     this.laneP = { out: [], busy: 0, max: 4, scheduled: false, until: 0 };   // parallel lane (requests)
-    this.streamReady = false; this.streamDead = false;
+    this.streamReady = false; this.streamDead = false; this.streamProbing = false;
     this.state = 'connecting';    // connecting | online | busy | offline
     this.stat = null;             // the server's own queue report
     this.mode = 'batch'; this.ctrl = null; this.ac = null;
@@ -336,12 +342,13 @@
     }, 3000);
   };
 
-  // Upload channel. Requests leave at once as ordinary POSTs (several in parallel; websocket
-  // frames in one strict lane). In the background we also try ONE long streaming POST; when the
-  // server echoes the probe back, later frames use that stream instead. Nothing ever waits for the test.
+  // Upload channel. Prefer ONE long streaming POST when supported, queuing
+  // frames during the short probe. Unsupported/buffered connections fall
+  // back to ordinary batched POSTs without losing queued frames.
   Tunnel.prototype.startUp = function () {
     var self = this;
-    if (!STREAM_UP || this.streamDead) return;
+    if (!STREAM_UP || this.streamDead || this.ac) return;
+    this.streamProbing = true; this.mode = 'probe';
     var ctrl, ac = new AbortController();
     var body = new ReadableStream({ start: function (c) { ctrl = c; } });
     this.ctrl = ctrl; this.ac = ac;
@@ -356,7 +363,6 @@
       if (self.ac !== ac) return;
       var was = self.streamReady;
       self.dropStream(was ? 'stream ended' : 'stream rejected: ' + ((e && e.message) || 'closed'), !was);
-      if (was) { self.upFail('upstream stream ended'); setTimeout(function () { self.startUp(); }, 5000); }
     };
     fetch(this.server + '/up' + this.qs(), {
       method: 'POST', headers: { 'content-type': 'application/octet-stream' },
@@ -364,19 +370,30 @@
     }).then(function (r) { return r.arrayBuffer(); }).then(ended, ended);
   };
   Tunnel.prototype.dropStream = function (why, dead) {
+    var wasReady = this.streamReady, self = this;
     clearTimeout(this.probeTimer); clearInterval(this.keepTimer);
     var ac = this.ac, ctrl = this.ctrl;
-    this.ac = null; this.ctrl = null; this.streamReady = false; this.mode = 'batch';
+    this.ac = null; this.ctrl = null; this.streamReady = false; this.streamProbing = false; this.mode = 'batch';
     if (dead) this.streamDead = true;
     try { if (ac) ac.abort(); } catch (e) {}
     try { if (ctrl) ctrl.close(); } catch (e) {}
     console.info('[relay] upload channel: batched posts (' + why + ')');
+    // After an established stream fails, delivery is uncertain. Never replay
+    // application frames blindly; let failed requests use existing retry logic.
+    if (wasReady) {
+      this.laneO.out.length = 0; this.laneP.out.length = 0;
+      this.upFail('upstream stream ended');
+      if (!dead) setTimeout(function () { self.startUp(); }, 5000);
+    }
+    this.flush(this.laneO);
+    this.flush(this.laneP);
   };
   Tunnel.prototype.probeAck = function () {
     if (!this.ac || this.streamReady) return;
     clearTimeout(this.probeTimer);
-    this.streamReady = true; this.mode = 'stream';
+    this.streamReady = true; this.streamProbing = false; this.mode = 'stream';
     console.info('[relay] upload channel: single octet-stream');
+    this.drainStream();
   };
   Tunnel.prototype.upFail = function (msg, ids) {
     var self = this, err = new Error(msg);
@@ -390,13 +407,25 @@
   Tunnel.prototype.idleLanes = function () {
     return !this.laneO.out.length && !this.laneP.out.length && !this.laneO.busy && !this.laneP.busy;
   };
+  Tunnel.prototype.drainStream = function () {
+    if (!this.streamReady || !this.ctrl || this.laneO.busy || this.laneP.busy) return;
+    for (var lane of [this.laneO, this.laneP]) {
+      while (lane.out.length) {
+        try { this.ctrl.enqueue(lane.out[0].b); }
+        catch (e) { this.dropStream('stream closed', false); return; }
+        lane.out.shift();
+      }
+    }
+  };
   // ordered = true keeps strict order (websocket frames); requests do not care
   Tunnel.prototype.sendUp = function (bytes, id, ordered) {
     if (this.streamReady && this.idleLanes()) {
-      try { this.ctrl.enqueue(bytes); return; } catch (e) { this.dropStream('stream closed', false); }
+      try { this.ctrl.enqueue(bytes); return; } catch (e) { this.dropStream('stream closed', false); return; }
     }
     var lane = ordered ? this.laneO : this.laneP;
     lane.out.push({ b: bytes, id: id });
+    if (this.streamProbing) return;
+    if (this.streamReady) { this.drainStream(); return; }
     this.flush(lane);
   };
   Tunnel.prototype.flush = function (lane) {
@@ -405,10 +434,16 @@
     lane.scheduled = true;
     Promise.resolve().then(function () {            // everything queued in this task leaves in one POST
       lane.scheduled = false;
+      if (self.streamProbing) return;
+      if (self.streamReady) { self.drainStream(); return; }
       while (lane.out.length && lane.busy < lane.max && lane.until <= Date.now()) {
         var items = lane.out.splice(0);
         lane.busy++;
-        self.post(items, lane).then(function () { lane.busy--; if (lane.out.length) self.flush(lane); });
+        self.post(items, lane).then(function () {
+          lane.busy--;
+          if (self.streamReady) self.drainStream();
+          else if (lane.out.length) self.flush(lane);
+        });
       }
     });
   };
@@ -454,6 +489,27 @@
       return btoa(s);
     }
     function mimeOf(res, fb) { return ((res.headers.get('content-type') || fb || '').split(';')[0] || fb || '').trim(); }
+    function scriptText(res, url) {
+      if (res.status < 200 || res.status >= 300) throw new Error('Script request failed (HTTP ' + res.status + '): ' + url);
+      var type = mimeOf(res, '').toLowerCase();
+      var code = dec.decode(res.body);
+      if (/^(text\/html|application\/xhtml\+xml)$/.test(type) || /^\s*</.test(code)) {
+        throw new Error('Expected JavaScript but received a page: ' + url);
+      }
+      // DevTools cannot load remote source maps from the isolated frame.
+      // Only remove standalone source-map directives, not executable code.
+      return code.replace(/^[ \t]*\/\/[#@][ \t]*sourceMappingURL=[^\r\n]*$/gm, '')
+        .replace(/\/\*[#@][ \t]*sourceMappingURL=[^*]*\*\/[ \t]*$/g, '');
+    }
+    function labelScript(code, url) {
+      // A synthetic debugger label identifies the source without loading it
+      // directly or exposing URL query strings in a copied stack trace.
+      try {
+        var u = new URL(url);
+        if (/^https?:$/.test(u.protocol)) return code + '\n//# sourceURL=octet-source://' + u.host + u.pathname + '\n';
+      } catch (e) {}
+      return code;
+    }
 
     // ---- assets and css ----
     function asset(url, kind, fallback) {
@@ -531,13 +587,28 @@
     // ---- javascript: make the site see its own location, not about:srcdoc ----
     var RULE1 = /\b(?:window|self|globalThis|document|top|parent|frames)\s*\.\s*location\b(?!\s*\()/g;
     var RULE2 = /(?<![\w$.])location(?![\w$])(?!\s*[:(])/g;
-    function fixCode(s) { return s.replace(RULE1, '__rl').replace(RULE2, '__rl'); }
+    // Routers often read location through a variable that references the
+    // current window (e.g. document.defaultView). The native srcdoc pathname
+    // is not the requested URL, so route matching can render nothing.
+    var RULE_WINDOW_FIELDS = /(?<![\w$.])([A-Za-z_$][\w$]*)\s*\.\s*location(?=\s*\.\s*(?:href|origin|pathname|search|hash|hostname|host|port|protocol|assign|replace|reload)\b)/g;
+    var RULE_WINDOW_DESTRUCTURE = /(\{(?=[^{}]{0,180}\bpathname\b)(?=[^{}]{0,180}\b(?:search|hash)\b)[^{}]{1,180}\}\s*=\s*)([A-Za-z_$][\w$]*)\s*\.\s*location\b/g;
+    function fixCode(s) {
+      return s.replace(RULE1, '__rl').replace(RULE2, '__rl')
+        .replace(RULE_WINDOW_DESTRUCTURE, function (_, lhs, obj) { return lhs + '__relayLocationOf(' + obj + ')'; })
+        .replace(RULE_WINDOW_FIELDS, function (_, obj) { return '__relayLocationOf(' + obj + ')'; });
+    }
     var KW = /^(return|typeof|instanceof|in|of|new|delete|void|throw|case|do|else|yield|await)$/;
-    function rewriteLoc(code) {
-      if (code.indexOf('location') < 0) return code;
+    function rewriteLoc(code, transform) {
+      if (!transform && code.indexOf('location') < 0) return code;
       var out = [], seg = '', i = 0, n = code.length, c, j, nx, ch;
       var tpl = false, tbuf = '', stack = [], depth = 0, last = '', word = '';
-      function emit(s) { if (seg) { out.push(fixCode(seg)); seg = ''; } out.push(s); }
+      function emitCode() {
+        if (!seg) return;
+        var fixed = fixCode(seg);
+        out.push(transform ? transform(fixed) : fixed);
+        seg = '';
+      }
+      function emit(s) { emitCode(); out.push(s); }
       while (i < n) {
         c = code.charAt(i);
         if (tpl) {                                    // template literal text
@@ -584,7 +655,7 @@
         if (c === '{') depth++;
         else if (c === '}') {
           if (depth === 0 && stack.length) {          // end of a ${ } expression: back into the template
-            if (seg) { out.push(fixCode(seg)); seg = ''; }
+            emitCode();
             depth = stack.pop(); tpl = true; tbuf = '}'; i++; continue;
           }
           depth--;
@@ -599,7 +670,7 @@
     // ---- es modules ----
     var RE_FROM = /\b(import|export)\b(\s*(?:[\w$]+\s*,?\s*)?(?:\{[^}]*\}\s*|\*\s*(?:as\s+[\w$]+\s*)?)?)from\s*(["'])([^"'\n]+)\3/g;
     var RE_SIDE = /\bimport\s*(["'])([^"'\n]+)\1/g;
-    var RE_DYN = /\bimport\s*\(/g;
+    var RE_DYN = /(?<![\w$.])import\s*\(/g;
     var RE_META = /\bimport\.meta\.url\b/g;
     var RE_RES = /\bimport\.meta\.resolve\s*\(/g;
 
@@ -625,15 +696,21 @@
       }
       var out = src
         .replace(RE_FROM, function (m, kw, clause, q, spec) { return kw + clause + 'from' + q + fix(spec) + q; })
-        .replace(RE_SIDE, function (m, q, spec) { return 'import' + q + fix(spec) + q; })
-        .replace(RE_DYN, function () { return '__relayImp(__relayBase,'; })
-        .replace(RE_RES, function () { return '__relayResolve(__relayBase,'; })
-        .replace(RE_META, function () { return JSON.stringify(url); });
-      return { code: 'const __relayBase=' + JSON.stringify(url) + ';' + rewriteLoc(out), deps: deps };
+        .replace(RE_SIDE, function (m, q, spec) { return 'import' + q + fix(spec) + q; });
+      out = rewriteLoc(out, function (segment) {
+        return segment.replace(RE_DYN, '__relayImp(__relayBase,')
+          .replace(RE_RES, '__relayResolve(__relayBase,')
+          .replace(RE_META, function () { return JSON.stringify(url); });
+      });
+      return { code: 'const __relayBase=' + JSON.stringify(url) + ';' + out, deps: deps };
     }
     // classic scripts: dynamic import() still has to go through the relay
-    function rewriteDyn(src) {
-      return rewriteLoc(src.replace(RE_DYN, function () { return '__relayImp(__relayBase0,'; }));
+    function rewriteDyn(src, base) {
+      // Never insert a quoted URL into another script's strings, comments, or
+      // regular expressions (some loaders literally contain "import(").
+      return rewriteLoc(src, function (segment) {
+        return segment.replace(RE_DYN, function () { return '__relayImp(' + JSON.stringify(base || mapBase) + ','; });
+      });
     }
     // Every module gets a short private name ("relay-m7"). The page's import map is built once, from
     // those names, and later batches only add NEW names; a name can never clash with one the browser
@@ -654,19 +731,28 @@
       });
       return out;
     }
-    function pack() { return { aliases: aliases, n: nAlias, code: register() }; }
+    function pack() {
+      // register() allocates aliases. Snapshot the counter only afterwards.
+      var code = register();
+      return { aliases: aliases, n: nAlias, code: code };
+    }
     function unpack(p) {                         // the page side restores what the parent prepared
-      aliases = p.aliases || {}; nAlias = p.n || 0;
-      Object.keys(aliases).forEach(function (u) { mods[u] = ''; registered[u] = true; });
+      aliases = p.aliases || {}; nAlias = Number(p.n) || 0;
+      Object.keys(aliases).forEach(function (u) {
+        var m = /^relay-m(\d+)$/.exec(aliases[u]);
+        if (m) nAlias = Math.max(nAlias, Number(m[1]) + 1);
+        if (Object.prototype.hasOwnProperty.call(p.code || {}, aliases[u])) {
+          mods[u] = ''; registered[u] = true;
+        }
+      });
       return p.code || {};
     }
     function visit(u) {
       if (!u || mods[u] !== undefined || inflight[u]) return;
       inflight[u] = true; active++;
       get(u, 'module').then(function (r) {
-        if (r.status >= 400) throw new Error('HTTP ' + r.status);
-        var rw = rewriteModule(dec.decode(r.body), u);
-        mods[u] = rw.code;
+        var rw = rewriteModule(scriptText(r, u), r.url || u);
+        mods[u] = labelScript(rw.code, r.url || u);
         rw.deps.forEach(visit);
       }).catch(function (e) {
         mods[u] = 'throw new Error(' + JSON.stringify('relay: could not load ' + u + ' (' + ((e && e.message) || e) + ')') + ');';
@@ -680,7 +766,7 @@
       return new Promise(function (res) { if (active === 0) res(); else waiters.push(res); });
     }
 
-    return { asset: asset, css: css, cssFinish: cssFinish, rewriteLoc: rewriteLoc, rewriteDyn: rewriteDyn, rewriteModule: rewriteModule, resolveSpec: resolveSpec, crawl: crawl, mods: mods, b64: b64, aliasFor: aliasFor, swap: swap, register: register, pack: pack, unpack: unpack };
+    return { asset: asset, css: css, cssFinish: cssFinish, scriptText: scriptText, labelScript: labelScript, rewriteLoc: rewriteLoc, rewriteDyn: rewriteDyn, rewriteModule: rewriteModule, resolveSpec: resolveSpec, crawl: crawl, mods: mods, b64: b64, aliasFor: aliasFor, swap: swap, register: register, pack: pack, unpack: unpack };
   }
   // </tools>
 
@@ -692,14 +778,44 @@
   // <shim>
   function shim(DOC, BASE, PAGEMAP, HOMES, makeTools) {
     var P = window.parent, seq = 0, waits = {}, wsList = {}, wsSeq = 0, blobs = {}, blobMods = {};
+    var scriptOrigins = new Map();
     var vurl = new URL(DOC), hstate = null, jar = {};
     var dec = new TextDecoder();
-    var srcOf = new WeakMap();
+    var srcOf = new WeakMap(), rawSourceOf = new WeakMap();
     var getAttr = Element.prototype.getAttribute, setAttr = Element.prototype.setAttribute, hasAttr = Element.prototype.hasAttribute;
     window.__relayBase0 = BASE;
     var HINT = /^\s*(modulepreload|preload|prefetch|prerender|preconnect|dns-prefetch)\s*$/i;
 
+    function rememberScript(blob, code) {
+      var match = /\/\/# sourceURL=(octet-source:\/\/[^\r\n]+)\s*$/.exec(code);
+      if (match) scriptOrigins.set(blob, match[1]);
+      return blob;
+    }
+    // Keep failures observable but report the full source path as plain text;
+    // browser consoles often shorten virtual debugger labels to a filename.
+    var reportedFrameErrors = new Set();
+    function reportFrameError(reason, filename) {
+      if (!reason || reason.name !== 'SecurityError') return;
+      var stack = String(reason.stack || '') + '\n' + String(filename || '');
+      var source = '';
+      scriptOrigins.forEach(function (label, blob) {
+        if (source || !stack.includes(blob) && !stack.includes(label)) return;
+        source = label.replace('octet-source://', '');
+      });
+      if (!source) {
+        var match = /octet-source:\/\/([^\s)]+?)(?::\d+:\d+)?(?:[\s)]|$)/.exec(stack);
+        if (match) source = match[1];
+      }
+      if (source && !reportedFrameErrors.has(source)) {
+        reportedFrameErrors.add(source);
+        console.warn('[relay] Frame access blocked in script: ' + source);
+      }
+    }
+    window.addEventListener('unhandledrejection', function (e) { reportFrameError(e.reason); });
+    window.addEventListener('error', function (e) { reportFrameError(e.error, e.filename); });
+
     window.addEventListener('message', function (e) {
+      if (e.source !== P) return;
       var d = e.data;
       if (!d) return;
       if (d.pu === 3) { var w3 = wsList[d.id]; if (w3) w3._ev(d); return; }
@@ -738,7 +854,7 @@
       });
     }
     var tools = makeTools(function (u, kind) {
-      return remote(u, 'GET', {}, null, kind).then(function (o) { return { status: o.status, headers: new Headers(o.headers), body: new Uint8Array(o.body) }; });
+      return remote(u, 'GET', {}, null, kind).then(function (o) { return { status: o.status, headers: new Headers(o.headers), body: new Uint8Array(o.body), url: o.url || u }; });
     }, { map: PAGEMAP, base: BASE });
 
     // ---- the site's own location and history (about:srcdoc is invisible to it) ----
@@ -777,6 +893,9 @@
     loc.toString = function () { return vurl.href; };
     loc.ancestorOrigins = [];
     try { Object.defineProperty(window, '__rl', { configurable: true, get: function () { return loc; }, set: function (v) { go(v); } }); } catch (e) {}
+    // Only the current window is virtualized. Other windows and ordinary
+    // application objects keep their native behavior and security checks.
+    window.__relayLocationOf = function (obj) { return obj === window ? loc : obj.location; };
     try { Object.defineProperty(window, 'origin', { configurable: true, get: function () { return vurl.origin; } }); } catch (e) {}
 
     try {
@@ -1281,7 +1400,8 @@
     function mount(codeByAlias) {
       var add = {}, any = false, a;
       for (a in codeByAlias) {
-        blobMods[a] = URL.createObjectURL(new Blob([codeByAlias[a]], { type: 'text/javascript' }));
+        if (blobMods[a]) continue; // never remap a name already resolved by the browser
+        blobMods[a] = rememberScript(URL.createObjectURL(new Blob([codeByAlias[a]], { type: 'text/javascript' })), codeByAlias[a]);
         add[a] = blobMods[a]; any = true;
       }
       if (any) {
@@ -1303,7 +1423,12 @@
       spec = String(spec);
       var a = tools.resolveSpec(spec, base);
       if (!a || !/^https?:/i.test(a)) return import(spec);
-      return tools.crawl([a]).then(function () { mount(tools.register()); return import(tools.aliasFor(a)); });
+      return tools.crawl([a]).then(function () {
+        mount(tools.register());
+        var entry = blobMods[tools.aliasFor(a)];
+        if (!entry) throw new Error('Relay module was not loaded: ' + a);
+        return import(entry);
+      });
     };
     window.__relayResolve = function (base, spec) { return tools.resolveSpec(String(spec), base) || String(spec); };
 
@@ -1324,8 +1449,13 @@
         get: function () { return srcOf.get(this) || getAttr.call(this, 'data-relay-src') || d.get.call(this); },
         set: function (v) {
           var el = this, u = abs(v);
-          if (v === '' || direct(u)) { srcOf.delete(el); return d.set.call(el, v); }
+          if (el.tagName === 'SCRIPT') {
+            el.removeAttribute('data-relay-src');
+            el.removeAttribute('data-relay-src-raw');
+          }
+          if (v === '' || direct(u)) { srcOf.delete(el); rawSourceOf.delete(el); return d.set.call(el, v); }
           srcOf.set(el, u);
+          rawSourceOf.set(el, String(v));
           var fail = function () { el.dispatchEvent(new Event('error')); };
           if (custom) return custom(el, u, function (b) { d.set.call(el, b); }, fail);
           loadBlob(u, kind).then(function (b) { d.set.call(el, b); }, fail);
@@ -1342,8 +1472,10 @@
           tools.crawl([u]).then(function () { mount(tools.register()); set(blobMods[tools.aliasFor(u)]); }, fail);
         } else {
           remote(u, 'GET', {}, null, 'script').then(function (o) {
-            set(URL.createObjectURL(new Blob([tools.rewriteDyn(dec.decode(o.body))], { type: 'text/javascript' })));
-          }, fail);
+            var code = tools.scriptText({ status: o.status, headers: new Headers(o.headers), body: new Uint8Array(o.body) }, u);
+            var rewritten = tools.labelScript(tools.rewriteDyn(code, o.url || u), o.url || u);
+            set(rememberScript(URL.createObjectURL(new Blob([rewritten], { type: 'text/javascript' })), rewritten));
+          }).catch(function (e) { console.warn('[relay] script skipped', u, e); fail(); });
         }
       });
     });
@@ -1372,16 +1504,21 @@
       var sd = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'srcset');
       Object.defineProperty(HTMLImageElement.prototype, 'srcset', { configurable: true, enumerable: sd.enumerable, get: function () { return ''; }, set: function (v) { var m = /^\s*(\S+)/.exec(String(v)); if (m && !getAttr.call(this, 'src')) this.src = m[1]; } });
     } catch (e) {}
-    // scripts we inlined still report where they came from
+    // A script's src property is absolute, but its content attribute retains
+    // the exact spelling from the page. Chunk runtimes use that distinction.
     Element.prototype.getAttribute = function (n) {
       if (this.tagName === 'SCRIPT' && String(n).toLowerCase() === 'src') {
-        var r = getAttr.call(this, 'data-relay-src') || srcOf.get(this);
-        if (r) return r;
+        if (rawSourceOf.has(this)) return rawSourceOf.get(this);
+        var r = getAttr.call(this, 'data-relay-src-raw');
+        if (r !== null) return r;
+        r = getAttr.call(this, 'data-relay-src');
+        if (r !== null) return r;
       }
       return getAttr.apply(this, arguments);
     };
     Element.prototype.hasAttribute = function (n) {
-      if (this.tagName === 'SCRIPT' && String(n).toLowerCase() === 'src' && getAttr.call(this, 'data-relay-src')) return true;
+      if (this.tagName === 'SCRIPT' && String(n).toLowerCase() === 'src' &&
+          (rawSourceOf.has(this) || hasAttr.call(this, 'data-relay-src'))) return true;
       return hasAttr.apply(this, arguments);
     };
     new MutationObserver(function (list) {
@@ -1413,19 +1550,24 @@
       go(raw);
     }, false);
     function sendForm(f, submitter) {
-      var fd = new FormData(f);
-      if (submitter && submitter.name) fd.append(submitter.name, submitter.value);
+      var action = (submitter && getAttr.call(submitter, 'formaction')) || getAttr.call(f, 'action') || '';
+      var url = abs(action, vurl.href) || vurl.href;
+      var method = ((submitter && getAttr.call(submitter, 'formmethod')) || getAttr.call(f, 'method') || 'GET').toUpperCase();
+      if (!/^https?:/i.test(url) || (method !== 'GET' && method !== 'POST')) return;
+      var fd;
+      try { fd = submitter ? new FormData(f, submitter) : new FormData(f); }
+      catch (e) { fd = new FormData(f); if (submitter && submitter.name) fd.append(submitter.name, submitter.value); }
       P.postMessage({
         pu: 1, ref: vurl.href,
-        url: abs(getAttr.call(f, 'action') || '', vurl.href) || vurl.href,
-        method: (getAttr.call(f, 'method') || 'GET').toUpperCase(),
+        url: url,
+        method: method,
         query: new URLSearchParams(fd).toString()
       }, '*');
     }
     // bubbling at the very end, after the page's own handlers: if nobody cancelled the submit, we do it
     // (cancelling also stops the browser's own attempt, which the sandbox would block with a console error)
     window.addEventListener('submit', function (e) {
-      if (e.defaultPrevented) return;
+      if (e.defaultPrevented || (e.submitter && e.submitter.formMethod === 'dialog') || e.target.method === 'dialog') return;
       e.preventDefault(); sendForm(e.target, e.submitter);
     }, false);
     // capture + a check afterwards: covers pages that stop propagation before it reaches the window
@@ -1434,9 +1576,8 @@
       setTimeout(function () { if (!e.defaultPrevented) sendForm(f, sub); }, 0);
     }, true);
     HTMLFormElement.prototype.submit = function () { sendForm(this); };
-    HTMLFormElement.prototype.requestSubmit = function (s) {
-      this.dispatchEvent(new SubmitEvent('submit', { bubbles: true, cancelable: true, submitter: s || null }));
-    };
+    // Native requestSubmit dispatches a validated submit event; the relay
+    // intercepts it, and CSP still prohibits a direct form network request.
   }
   // </shim>
 
@@ -1470,7 +1611,7 @@
   function blockedHost(u) {
     if (!$('blockAds').checked) return false;
     try {
-      var h = new URL(u).hostname;
+      var h = new URL(u).hostname.toLowerCase().replace(/\.+$/, '');
       return BLOCK_HOSTS.some(function (b) { return h === b || h.slice(-b.length - 1) === '.' + b; });
     } catch (e) { return false; }
   }
@@ -1511,8 +1652,15 @@
   }
 
   // prio: 0 = needed to show the page, 1 = images and fonts (can wait); cacheable: reuse earlier copies
-  async function fetchFollow(url, method, mk, body, prio, cacheable) {
+  async function fetchFollow(url, method, mk, body, prio, cacheable, kind) {
     for (var i = 0; i < 8; i++) {
+      // Apply the existing optional content filter at every hop, including
+      // redirects and cache hits. Explicit page navigation is unaffected.
+      if (kind && kind !== 'document' && blockedHost(url)) {
+        if (i) console.info('[relay] Filtered resource redirect:', new URL(url).hostname);
+        if (kind === 'empty') throw new Error('blocked by the ad and tracker filter');
+        return { res: nothing(), url: url };
+      }
       if (cacheable && method === 'GET') { var hit = cacheGet(url); if (hit) return { res: hit, url: url }; }
       var hdrs = typeof mk === 'function' ? mk(url, method) : (mk || {});
       var res;
@@ -1565,7 +1713,7 @@
 
   async function build(url, opts) {
     opts = opts || {};
-    var r = await fetchFollow(url, opts.method || 'GET', function (u, m) { return std('document', u, m, opts.ref, opts.headers); }, opts.body || null);
+    var r = await fetchFollow(url, opts.method || 'GET', function (u, m) { return std('document', u, m, opts.ref, opts.headers); }, opts.body || null, 0, false, 'document');
     var final = r.url, res = r.res, type = mimeOf(res.headers, 'text/html');
 
     if (type.indexOf('image/') === 0)
@@ -1612,10 +1760,10 @@
     var tools = makeTools(function (u, kind) {
       if (blockedHost(u)) return Promise.resolve(nothing());
       return withTimeout(fetchFollow(u, 'GET', function (cu, m) { return std(kind, cu, m, final); }, null,
-        (kind === 'image' || kind === 'font') ? 1 : 0, true).then(function (x) { return x.res; }), TMO[kind] || 20000, u);
+        (kind === 'image' || kind === 'font') ? 1 : 0, true, kind).then(function (x) { return Object.assign({}, x.res, { url: x.url }); }), TMO[kind] || 20000, u);
     }, { map: pageMap, base: base });
 
-    var jobs = [], entries = [], deferred = [], finalizers = [];
+    var jobs = [], scriptJobs = [], entries = [], deferred = [], finalizers = [];
 
     doc.querySelectorAll('script').forEach(function (s) {
       var t = (s.getAttribute('type') || '').trim().toLowerCase(), src = s.getAttribute('src');
@@ -1642,19 +1790,22 @@
         var u = abs(src);
         if (!u) { s.remove(); return; }
         s.removeAttribute('src'); s.setAttribute('data-relay-src', u);
+        s.setAttribute('data-relay-src-raw', src);
         var hasLoad = s.hasAttribute('onload');
-        jobs.push(track((blockedHost(u) ? Promise.resolve({ res: nothing() }) : withTimeout(fetchFollow(u, 'GET', function (cu, m) { return std('script', cu, m, final); }, null, 0, true), TMO.script, u)).then(function (x) {
-          s.textContent = x.res.status < 400 ? escScript(tools.rewriteDyn(decodeBody(x.res))) : '';
+        var scriptJob = track((blockedHost(u) ? Promise.resolve({ res: nothing() }) : withTimeout(fetchFollow(u, 'GET', function (cu, m) { return std('script', cu, m, final); }, null, 0, true, 'script'), TMO.script, u)).then(function (x) {
+          s.textContent = escScript(tools.rewriteDyn(tools.scriptText(x.res, u), x.url || u));
           // an inlined script never fires "load" by itself; fire it after it ran, as a browser would
-          if (hasLoad && x.res.status < 400) s.textContent += '\n;try{document.currentScript.dispatchEvent(new Event("load"))}catch(e){}';
-        }).catch(function (e) { console.warn('[relay] script skipped: ' + u + ' (' + (e && e.message) + ')'); })));
-      } else s.textContent = escScript(tools.rewriteDyn(s.textContent));
+          if (hasLoad) s.textContent += '\n;try{document.currentScript.dispatchEvent(new Event("load"))}catch(e){}';
+          s.textContent = tools.labelScript(s.textContent, x.url || u);
+        }).catch(function (e) { console.warn('[relay] script skipped: ' + u + ' (' + (e && e.message) + ')'); s.remove(); }));
+        jobs.push(scriptJob); scriptJobs.push(scriptJob);
+      } else s.textContent = escScript(tools.rewriteDyn(s.textContent, base));
       if (s.hasAttribute('defer') && !s.hasAttribute('async')) deferred.push(s);
     });
 
     doc.querySelectorAll('link[rel~=stylesheet][href]').forEach(function (l) {
       var u = abs(l.getAttribute('href')); if (!u) return;
-      jobs.push(track((blockedHost(u) ? Promise.resolve({ res: nothing() }) : withTimeout(fetchFollow(u, 'GET', function (cu, m) { return std('style', cu, m, final); }, null, 0, true), TMO.style, u)).then(async function (x) {
+      jobs.push(track((blockedHost(u) ? Promise.resolve({ res: nothing() }) : withTimeout(fetchFollow(u, 'GET', function (cu, m) { return std('style', cu, m, final); }, null, 0, true, 'style'), TMO.style, u)).then(async function (x) {
         var st = doc.createElement('style');
         Array.prototype.forEach.call(l.attributes, function (a) {       // keep id, class, media, onload ... on the replacement
           if (!/^(href|rel|as|integrity|crossorigin|type|hreflang|referrerpolicy|fetchpriority|blocking)$/i.test(a.name)) st.setAttribute(a.name, a.value);
@@ -1679,13 +1830,15 @@
       if (u && !/^data:/i.test(raw)) { im.setAttribute('data-relay-img', u); im.removeAttribute('src'); }
     });
 
-    jobs.push(track(tools.crawl(entries.concat(opts.scripts ? hints : []))));
-    // wait for what the page needs, but never forever ("Show page now" ends the wait)
+    var graphJob = track(tools.crawl(entries.concat(opts.scripts ? hints : [])));
+    jobs.push(graphJob); scriptJobs.push(graphJob);
+    // Skipping visual assets must not publish an incomplete executable graph.
     await Promise.race([Promise.all(jobs), opts.skip || new Promise(function () {})]);
+    await Promise.all(scriptJobs);
     finalizers.forEach(function (f) { f(); });
 
     // deferred classic scripts run after the document has been parsed
-    deferred.forEach(function (s) { (doc.body || doc.documentElement).appendChild(s); });
+    deferred.forEach(function (s) { if (s.parentNode) (doc.body || doc.documentElement).appendChild(s); });
 
     var head = doc.head;
     var boot = doc.createElement('script'); boot.textContent = '__relayBoot()';
@@ -1713,6 +1866,120 @@
   $('infoServer').textContent = SERVER;
   if (!SAME_ORIGIN) { storageBox.disabled = true; $('storeOpt').className = 'opt disabled'; }
 
+  // Use an independent session for this diagnostic. The open browsing
+  // tunnel, its WebSockets, cookies, and request queue stay untouched.
+  async function testRelay(streaming) {
+    var result = $('testResult'), buttons = [$('testConnection'), $('testStreaming')];
+    if (buttons[0].disabled) return;
+    buttons.forEach(function (b) { b.disabled = true; });
+    result.textContent = streaming ? 'Checking streaming upload…' : 'Checking the relay…';
+    var ac = new AbortController(), reader = null, controller = null, closed = false;
+    var timeout = setTimeout(function () { ac.abort(); }, streaming ? 12000 : 30000);
+    var protocolNote = '', ackCount = 0, uploadError = null, uploadPromise = null;
+    try {
+      // Resource Timing describes the browser-to-edge hop; server metadata
+      // describes the edge-to-relay hop, which may be HTTP/1.1.
+      var checkUrl = SERVER + '/transport-check?check=' + Date.now();
+      try {
+        var check = await fetch(checkUrl, { cache: 'no-store', signal: ac.signal });
+        if (check.ok) {
+          var info = await check.json();
+          var timing = performance.getEntriesByName(checkUrl).slice(-1)[0];
+          var hop = timing && timing.nextHopProtocol;
+          var browserProtocol = hop === 'h2' ? 'HTTP/2' : /^h3/.test(hop || '') ? 'HTTP/3' : hop === 'http/1.1' ? 'HTTP/1.1' : '';
+          var protocols = [];
+          if (browserProtocol) protocols.push('Browser: ' + browserProtocol);
+          if (info.relayHttpVersion) protocols.push('Relay: HTTP/' + info.relayHttpVersion);
+          if (protocols.length) protocolNote = ' ' + protocols.join(' · ') + '.';
+        }
+      } catch (e) { console.debug('[relay test] protocol information unavailable', e); }
+      if (streaming && !STREAM_UP) {
+        result.textContent = 'Streaming is unavailable in this browser or connection. Batched uploads will be used.' + protocolNote;
+        return;
+      }
+      var sid = Array.from(crypto.getRandomValues(new Uint8Array(16))).map(function (b) { return (b % 36).toString(36); }).join('');
+      var qs = '?sid=' + sid + (TOKEN ? '&t=' + encodeURIComponent(TOKEN) : '');
+      var down = await fetch(SERVER + '/down' + qs, { cache: 'no-store', signal: ac.signal });
+      if (!down.ok || !down.body) throw new Error('Download channel unavailable: ' + down.status);
+      reader = down.body.getReader();
+      var buf = new Uint8Array(0);
+      async function readFrame() {
+        for (;;) {
+          if (buf.length >= 9) {
+            var dv = new DataView(buf.buffer, buf.byteOffset), len = dv.getUint32(5);
+            if (len > 4 * 1024 * 1024) throw new Error('Unexpected diagnostic frame size');
+            if (buf.length >= 9 + len) {
+              var f = { type: buf[0], id: dv.getUint32(1), payload: buf.slice(9, 9 + len) };
+              buf = buf.slice(9 + len);
+              return f;
+            }
+          }
+          var chunk = await reader.read();
+          if (chunk.done) throw new Error('Download channel closed');
+          buf = join([buf, chunk.value]);
+        }
+      }
+      async function waitAck() {
+        for (;;) {
+          var f = await readFrame();
+          if (f.type === T.PING && f.id === 0xFFFFFFFF) return;
+        }
+      }
+      var baseOptions = { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, cache: 'no-store', signal: ac.signal };
+      if (streaming) {
+        var body = new ReadableStream({ start: function (c) { controller = c; } });
+        uploadPromise = fetch(SERVER + '/up' + qs, Object.assign({}, baseOptions, { body: body, duplex: 'half' }))
+          .then(function (r) {
+            if (!r.ok || !closed) throw new Error('Streaming upload ended early: ' + r.status);
+            return r.arrayBuffer();
+          }).catch(function (e) { uploadError = e; ac.abort(); });
+        controller.enqueue(frame(T.PING, 0xFFFFFFFF));
+        await waitAck(); ackCount++;
+        // The second frame is only sent after receiving the first reply.
+        // Both replies must arrive before the POST body is closed.
+        controller.enqueue(frame(T.PING, 0xFFFFFFFF));
+        await waitAck(); ackCount++;
+        closed = true; controller.close();
+        await uploadPromise;
+        if (uploadError) throw uploadError;
+        result.textContent = 'Streaming works! Two replies arrived over one open upload POST.' + protocolNote;
+      } else {
+        var frames = join([
+          frame(T.PING, 0xFFFFFFFF),
+          frame(T.REQ, 1, enc.encode(JSON.stringify({ method: 'GET', url: 'https://example.com/', headers: {} }))),
+          frame(T.END, 1)
+        ]);
+        var up = await fetch(SERVER + '/up' + qs, Object.assign({}, baseOptions, { body: frames }));
+        if (!up.ok) throw new Error('Upload channel unavailable: ' + up.status);
+        var status = 0, count = 0, done = false;
+        while (!ackCount || !done) {
+          var f = await readFrame();
+          if (f.type === T.PING && f.id === 0xFFFFFFFF) ackCount++;
+          if (f.id !== 1) continue;
+          if (f.type === T.HEAD) status = JSON.parse(dec.decode(f.payload)).status;
+          else if (f.type === T.DATA) count += f.payload.length;
+          else if (f.type === T.DONE) done = true;
+          else if (f.type === T.ERR) throw new Error(dec.decode(f.payload));
+        }
+        if (status !== 200 || !count) throw new Error('Website test returned ' + status + ' with ' + count + ' bytes');
+        result.textContent = 'Connection works! Upload, download and website request all passed.' + protocolNote;
+      }
+    } catch (e) {
+      console.warn('[relay test]', streaming ? 'streaming' : 'connection', uploadError || e);
+      result.textContent = streaming
+        ? 'Streaming is not confirmed on this connection. Octet will use batched uploads.' + protocolNote
+        : (ackCount ? 'The relay connected, but the website request failed.' : 'Could not connect to the relay. Please try again.') + protocolNote;
+    } finally {
+      clearTimeout(timeout);
+      if (controller && !closed) { try { controller.close(); } catch (e) {} }
+      ac.abort();
+      if (reader) reader.cancel().catch(function () {});
+      buttons.forEach(function (b) { b.disabled = false; });
+    }
+  }
+  $('testConnection').addEventListener('click', function () { testRelay(false); });
+  $('testStreaming').addEventListener('click', function () { testRelay(true); });
+
   function setBusy() { $('progress').className = loading > 0 ? 'on' : ''; }
   function updateNav() {
     $('back').disabled = !(pos > 0);
@@ -1738,7 +2005,7 @@
     $('hudText').textContent = label;
     $('hudDot').className = 'dot ' + cls;
     $('hud').className = ($('hud').className.indexOf('open') >= 0 ? 'open ' : '') + (busy || cls === 'warn' ? '' : 'idle');
-    if (t) $('infoMode').textContent = t.streamReady ? 'one streaming POST' : STREAM_UP && !t.streamDead ? 'batched POSTs (testing stream)' : 'batched POSTs';
+    if (t) $('infoMode').textContent = t.streamReady ? 'one streaming POST' : t.streamProbing ? 'checking streaming upload…' : 'batched POSTs';
     if ($('hud').className.indexOf('open') < 0) return;
     var rows = [], i, list = t ? t.waitq.concat(t.lowq).slice(0, 40).map(function (w) { return ['wait', w.url]; }) : [];
     if (t) t.pending.forEach(function (p) { if (list.length < 80) list.push(['run', p.url]); });
@@ -1791,7 +2058,7 @@
     opts.onProgress = function (d, n) { statusEl.textContent = 'Loading ' + shortUrl(url) + ' — ' + d + ' of ' + n + ' resources'; };
     try {
       var out = await build(url, opts);
-      target.setAttribute('sandbox', 'allow-scripts allow-pointer-lock allow-modals allow-downloads allow-presentation' + (opts.storage && SAME_ORIGIN ? ' allow-same-origin' : ''));
+      target.setAttribute('sandbox', 'allow-scripts allow-forms allow-pointer-lock allow-modals allow-downloads allow-presentation');
       target.setAttribute('allow', 'fullscreen; autoplay; gamepad; clipboard-write; picture-in-picture');
       target.srcdoc = out.html;
       home.style.display = 'none';
@@ -1799,9 +2066,10 @@
       if (target === view) input.value = out.url;
       return out.url;
     } catch (e) {
-      statusEl.textContent = 'Error: ' + e.message;
+      console.error('[relay] page failed', e);
+      statusEl.textContent = 'Could not load this page';
       home.style.display = 'none';
-      target.srcdoc = errorPage(e.message);
+      target.srcdoc = errorPage('Please try again.');
     } finally { clearTimeout(skipTimer); skipBtn.style.display = 'none'; loading--; setBusy(); }
   }
   window.OctetRelay.embed = embed;
@@ -1844,10 +2112,10 @@
           return;
         }
         var r = await fetchFollow(d.url, d.method, function (u, m) { return std(kd, u, m, d.ref, d.headers); }, d.body ? new Uint8Array(d.body) : null,
-          (kd === 'image' || kd === 'font') ? 1 : 0, ['script', 'module', 'style', 'image', 'font'].indexOf(kd) >= 0);
+          (kd === 'image' || kd === 'font') ? 1 : 0, ['script', 'module', 'style', 'image', 'font'].indexOf(kd) >= 0, kd);
         var buf = r.res.body.slice().buffer, hs = [];
         r.res.headers.forEach(function (v, k) { hs.push([k, v]); });
-        reply({ pu: 2, id: d.id, ok: true, status: r.res.status, headers: hs, body: buf }, [buf]);
+        reply({ pu: 2, id: d.id, ok: true, status: r.res.status, headers: hs, body: buf, url: r.url }, [buf]);
       } catch (err) {
         reply({ pu: 2, id: d.id, ok: false, error: String(err.message || err) });
       }
