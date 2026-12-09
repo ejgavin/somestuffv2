@@ -227,7 +227,7 @@
     this.lowq = [];               // same, for images and fonts: they go after everything else
     this.inflight = 0;
     this.laneO = { out: [], busy: 0, max: 1, scheduled: false, until: 0 };   // ordered lane (websocket frames)
-    this.laneP = { out: [], busy: 0, max: 4, scheduled: false, until: 0 };   // parallel lane (requests)
+    this.laneP = { out: [], busy: 0, max: 8, scheduled: false, until: 0 };   // parallel lane (requests)
     this.streamReady = false; this.streamDead = false; this.streamProbing = false;
     this.state = 'connecting';    // connecting | online | busy | offline
     this.stat = null;             // the server's own queue report
@@ -304,7 +304,7 @@
     }
   };
 
-  // requests: at most 20 in flight per tunnel; the rest wait in line (and are shown in the UI).
+  // requests: at most 24 in flight per tunnel; the rest wait in line (and are shown in the UI).
   // Pages, scripts and styles go first, images and fonts after.
   Tunnel.prototype.request = function (method, url, headers, body, prio) {
     var self = this;
@@ -315,7 +315,7 @@
   };
   Tunnel.prototype.pump = function () {
     var self = this;
-    while (this.inflight < 20 && (this.waitq.length || this.lowq.length)) {
+    while (this.inflight < 24 && (this.waitq.length || this.lowq.length)) {
       (function (w) {
         var id = self.nextId++;
         self.inflight++;
@@ -342,13 +342,13 @@
     }, 3000);
   };
 
-  // Upload channel. Prefer ONE long streaming POST when supported, queuing
-  // frames during the short probe. Unsupported/buffered connections fall
-  // back to ordinary batched POSTs without losing queued frames.
+  // Start normal uploads immediately. Probe one streaming POST in parallel;
+  // when it proves usable, switch after outstanding batch uploads finish.
+  // A buffered connection must never delay initial page requests.
   Tunnel.prototype.startUp = function () {
     var self = this;
     if (!STREAM_UP || this.streamDead || this.ac) return;
-    this.streamProbing = true; this.mode = 'probe';
+    this.streamProbing = true; this.mode = 'batch';
     var ctrl, ac = new AbortController();
     var body = new ReadableStream({ start: function (c) { ctrl = c; } });
     this.ctrl = ctrl; this.ac = ac;
@@ -424,7 +424,6 @@
     }
     var lane = ordered ? this.laneO : this.laneP;
     lane.out.push({ b: bytes, id: id });
-    if (this.streamProbing) return;
     if (this.streamReady) { this.drainStream(); return; }
     this.flush(lane);
   };
@@ -432,12 +431,24 @@
     var self = this;
     if (lane.scheduled) return;
     lane.scheduled = true;
-    Promise.resolve().then(function () {            // everything queued in this task leaves in one POST
+    var run = function () {
       lane.scheduled = false;
-      if (self.streamProbing) return;
       if (self.streamReady) { self.drainStream(); return; }
       while (lane.out.length && lane.busy < lane.max && lane.until <= Date.now()) {
-        var items = lane.out.splice(0);
+        // Keep small bursts coalesced while splitting large request batches
+        // into independent POSTs. Never split one request's frame sequence,
+        // and keep WebSocket control/message frames strictly ordered.
+        var count = lane.out.length;
+        if (lane === self.laneP) {
+          var bytes = 0;
+          count = 0;
+          while (count < lane.out.length && count < 8) {
+            var size = lane.out[count].b.length;
+            if (count && bytes + size > 131072) break;
+            bytes += size; count++;
+          }
+        }
+        var items = lane.out.splice(0, count);
         lane.busy++;
         self.post(items, lane).then(function () {
           lane.busy--;
@@ -445,7 +456,11 @@
           else if (lane.out.length) self.flush(lane);
         });
       }
-    });
+    };
+    // Give independent resource requests a tiny window to join the next POST.
+    // The first page request and ordered WebSocket frames remain immediate.
+    if (lane === this.laneP && lane.out.length && lane.out[0].id !== 1) setTimeout(run, 4);
+    else Promise.resolve().then(run);
   };
   Tunnel.prototype.post = async function (items, lane) {
     var self = this;
@@ -1874,7 +1889,7 @@
     buttons.forEach(function (b) { b.disabled = true; });
     result.textContent = streaming ? 'Checking streaming upload…' : 'Checking the relay…';
     var ac = new AbortController(), reader = null, controller = null, closed = false;
-    var timeout = setTimeout(function () { ac.abort(); }, streaming ? 12000 : 30000);
+    var timeout = setTimeout(function () { ac.abort(); }, streaming ? 24000 : 30000);
     var protocolNote = '', ackCount = 0, uploadError = null, uploadPromise = null;
     try {
       // Resource Timing describes the browser-to-edge hop; server metadata
@@ -1933,16 +1948,36 @@
             if (!r.ok || !closed) throw new Error('Streaming upload ended early: ' + r.status);
             return r.arrayBuffer();
           }).catch(function (e) { uploadError = e; ac.abort(); });
-        controller.enqueue(frame(T.PING, 0xFFFFFFFF));
-        await waitAck(); ackCount++;
-        // The second frame is only sent after receiving the first reply.
-        // Both replies must arrive before the POST body is closed.
-        controller.enqueue(frame(T.PING, 0xFFFFFFFF));
-        await waitAck(); ackCount++;
-        closed = true; controller.close();
+        // If a reply doesn't arrive with the POST open, finish the upload
+        // and keep reading the same pending acknowledgement. A reply only
+        // after closing means the connection cannot deliver live uploads.
+        var delayed = false;
+        for (var i = 0; i < 2; i++) {
+          controller.enqueue(frame(T.PING, 0xFFFFFFFF));
+          var pendingAck = waitAck(), probeWait;
+          var early;
+          try {
+            early = await Promise.race([
+              pendingAck.then(function () { return true; }),
+              new Promise(function (resolve) { probeWait = setTimeout(function () { resolve(false); }, 6000); })
+            ]);
+          } finally { clearTimeout(probeWait); }
+          if (!early) {
+            delayed = true;
+            result.textContent = 'Checking whether the connection buffers uploads…';
+            closed = true; controller.close();
+            await pendingAck;
+            ackCount++;
+            break;
+          }
+          ackCount++;
+        }
+        if (!closed) { closed = true; controller.close(); }
         await uploadPromise;
         if (uploadError) throw uploadError;
-        result.textContent = 'Streaming works! Two replies arrived over one open upload POST.' + protocolNote;
+        result.textContent = delayed
+          ? 'Streaming unavailable: the connection replied only after the POST closed. Batched uploads will be used.' + protocolNote
+          : 'Streaming works! Two replies arrived over one open upload POST.' + protocolNote;
       } else {
         var frames = join([
           frame(T.PING, 0xFFFFFFFF),
@@ -1965,7 +2000,7 @@
         result.textContent = 'Connection works! Upload, download and website request all passed.' + protocolNote;
       }
     } catch (e) {
-      console.warn('[relay test]', streaming ? 'streaming' : 'connection', uploadError || e);
+      console.warn('[relay test]', streaming ? 'Streaming unavailable' : 'Connection test failed');
       result.textContent = streaming
         ? 'Streaming is not confirmed on this connection. Octet will use batched uploads.' + protocolNote
         : (ackCount ? 'The relay connected, but the website request failed.' : 'Could not connect to the relay. Please try again.') + protocolNote;
@@ -2005,7 +2040,7 @@
     $('hudText').textContent = label;
     $('hudDot').className = 'dot ' + cls;
     $('hud').className = ($('hud').className.indexOf('open') >= 0 ? 'open ' : '') + (busy || cls === 'warn' ? '' : 'idle');
-    if (t) $('infoMode').textContent = t.streamReady ? 'one streaming POST' : t.streamProbing ? 'checking streaming upload…' : 'batched POSTs';
+    if (t) $('infoMode').textContent = t.streamReady ? 'one streaming POST' : t.streamProbing ? 'batched POSTs (testing streaming)' : 'batched POSTs';
     if ($('hud').className.indexOf('open') < 0) return;
     var rows = [], i, list = t ? t.waitq.concat(t.lowq).slice(0, 40).map(function (w) { return ['wait', w.url]; }) : [];
     if (t) t.pending.forEach(function (p) { if (list.length < 80) list.push(['run', p.url]); });
