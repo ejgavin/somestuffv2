@@ -114,7 +114,7 @@
           <div class="opt"><div>Block ads &amp; trackers<small>Faster pages, fewer stuck loads</small></div><label class="switch"><input type="checkbox" id="blockAds" checked="checked" /><span></span></label></div>
           <div class="opt disabled" id="storeOpt"><div>Real storage<small>Unavailable in isolated pages</small></div><label class="switch"><input type="checkbox" id="storage" disabled="disabled" /><span></span></label></div>
           <div class="info"><div>Relay: <span id="infoServer"></span></div><div>Upload channel: <span id="infoMode">-</span></div></div>
-          <div class="relay-tests"><button id="testConnection" type="button">Test connection</button><button id="testStreaming" type="button">Test streaming upload</button></div>
+          <div class="info" id="orderMetrics">Game upload stats: waiting for messages</div><button id="toggleOrdered" type="button" style="margin:6px 0;">Switch ordered upload mode (reload)</button><div class="relay-tests"><button id="testConnection" type="button">Test connection</button><button id="testStreaming" type="button">Test streaming upload</button><button id="testGame50" type="button">Test 50 game updates/sec</button></div>
           <div id="testResult" role="status" aria-live="polite"></div>
         </div>
       </div>
@@ -136,6 +136,7 @@
   var TOKEN = hash.get('t') || '';
   var servedByHttp = location.protocol.indexOf('http') === 0;
   var dev = servedByHttp && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+  var ORDERED_EXPERIMENT = new URLSearchParams(location.search).get('ordered') === '1' || hash.get('ordered') === '1';
   var wanted = (hash.get('server') || '').replace(/\/+$/, '');
   var SERVER, needConfirm = false;
   var ownDir = location.pathname.replace(/\/[^\/]*$/, '');            // folder this file was served from
@@ -226,7 +227,9 @@
     this.waitq = [];              // requests waiting for a free lane (never dropped)
     this.lowq = [];               // same, for images and fonts: they go after everything else
     this.inflight = 0;
-    this.laneO = { out: [], busy: 0, max: 1, scheduled: false, until: 0 };   // ordered lane (websocket frames)
+    this.laneO = { out: [], busy: 0, max: 1, scheduled: false, until: 0 };
+    this.orderedChecking = ORDERED_EXPERIMENT; this.orderedEnabled = false;
+    this.orderedSeq = 0; this.orderedBroken = false; this.orderedTimes = []; this.orderedSent = 0; this.orderedPosts = 0;   // ordered lane (websocket frames)
     this.laneP = { out: [], busy: 0, max: 8, scheduled: false, until: 0 };   // parallel lane (requests)
     this.streamReady = false; this.streamDead = false; this.streamProbing = false;
     this.state = 'connecting';    // connecting | online | busy | offline
@@ -234,9 +237,20 @@
     this.mode = 'batch'; this.ctrl = null; this.ac = null;
     this.buf = new Uint8Array(0);
     this.listen();
-    this.startUp();
+    if (ORDERED_EXPERIMENT) this.checkOrdered(); else this.startUp();
     this.watch();
   }
+  Tunnel.prototype.checkOrdered = async function () {
+    var ac = new AbortController(), timer = setTimeout(function () { ac.abort(); }, 4000);
+    try {
+      var r = await fetch(this.server + '/transport-check', {cache:'no-store', signal:ac.signal});
+      if (r.ok && (await r.json()).orderedUploads === 1) {
+        this.orderedEnabled = true; this.laneO.max = 4;
+      }
+    } catch (e) {} finally {
+      clearTimeout(timer); this.orderedChecking = false; this.flush(this.laneO);
+    }
+  };
   Tunnel.prototype.qs = function () {
     return '?sid=' + this.sid + (TOKEN ? '&t=' + encodeURIComponent(TOKEN) : '');
   };
@@ -423,7 +437,8 @@
       try { this.ctrl.enqueue(bytes); return; } catch (e) { this.dropStream('stream closed', false); return; }
     }
     var lane = ordered ? this.laneO : this.laneP;
-    lane.out.push({ b: bytes, id: id });
+    if (ordered && this.orderedBroken) { this.upFail('Ordered upload failed; reload Octet', [id]); return; }
+    lane.out.push({ b: bytes, id: id, at: performance.now() });
     if (this.streamReady) { this.drainStream(); return; }
     this.flush(lane);
   };
@@ -434,12 +449,13 @@
     var run = function () {
       lane.scheduled = false;
       if (self.streamReady) { self.drainStream(); return; }
-      while (lane.out.length && lane.busy < lane.max && lane.until <= Date.now()) {
+      if (lane === self.laneO && self.orderedChecking) return;
+      while (lane.out.length && lane.busy < lane.max && lane.until <= Date.now() && !(lane === self.laneO && self.orderedBroken)) {
         // Keep small bursts coalesced while splitting large request batches
         // into independent POSTs. Never split one request's frame sequence,
         // and keep WebSocket control/message frames strictly ordered.
         var count = lane.out.length;
-        if (lane === self.laneP) {
+        if (lane === self.laneP || (lane === self.laneO && self.orderedEnabled)) {
           var bytes = 0;
           count = 0;
           while (count < lane.out.length && count < 8) {
@@ -449,6 +465,11 @@
           }
         }
         var items = lane.out.splice(0, count);
+        if (lane === self.laneO) {
+          self.orderedPosts++; self.orderedSent += items.length;
+          for (var item of items) self.orderedTimes.push(performance.now() - item.at);
+          if (self.orderedTimes.length > 200) self.orderedTimes.splice(0, self.orderedTimes.length - 200);
+        }
         lane.busy++;
         self.post(items, lane).then(function () {
           lane.busy--;
@@ -464,9 +485,11 @@
   };
   Tunnel.prototype.post = async function (items, lane) {
     var self = this;
+    if (lane === this.laneO && this.orderedEnabled) return this.postOrdered(items);
     try {
       var r = await fetch(this.server + '/up' + this.qs(), {
-        method: 'POST', headers: { 'content-type': 'application/octet-stream' },
+        method: 'POST',
+        // A typed-array body is still binary; no MIME header needed on /up.
         body: join(items.map(function (x) { return x.b; }))
       });
       if (r.status === 429) {                       // server full: keep the work, try again shortly
@@ -479,6 +502,27 @@
       if (!r.ok) throw new Error('upstream channel ' + r.status);
     } catch (e) {
       this.upFail(String(e.message || e), items.map(function (x) { return x.id; }).filter(function (x) { return x != null; }));
+    }
+  };
+
+  Tunnel.prototype.postOrdered = async function (items) {
+    var seq = this.orderedSeq++, body = join(items.map(function (x) { return x.b; }));
+    // All retries use exactly the same number and bytes. The receiver deduplicates.
+    for (var attempt = 0; attempt < 3 && !this.orderedBroken; attempt++) {
+      var ac = new AbortController(), timer = setTimeout(function () { ac.abort(); }, 4000);
+      try {
+        var r = await fetch(this.server + '/up' + this.qs() + '&seq=' + seq, { method: 'POST', body: body, signal: ac.signal });
+        if (r.ok) return;
+        if (r.status !== 429 && r.status < 500) break;
+      } catch (e) {} finally { clearTimeout(timer); }
+      await new Promise(function (resolve) { setTimeout(resolve, 150); });
+    }
+    // Do not silently fall back mid-session: later frames may be waiting at
+    // the receiver. End the affected WebSockets and require a fresh session.
+    if (!this.orderedBroken) {
+      this.orderedBroken = true; this.laneO.out.length = 0;
+      fetch(this.server + '/up' + this.qs() + '&orderedAbort=1', {method:'POST'}).catch(function () {});
+      this.upFail('Ordered upload failed; reload Octet', Array.from(this.sockets.keys()));
     }
   };
 
@@ -1984,7 +2028,7 @@
           frame(T.REQ, 1, enc.encode(JSON.stringify({ method: 'GET', url: 'https://example.com/', headers: {} }))),
           frame(T.END, 1)
         ]);
-        var up = await fetch(SERVER + '/up' + qs, Object.assign({}, baseOptions, { body: frames }));
+        var up = await fetch(SERVER + '/up' + qs, { method: 'POST', cache: 'no-store', signal: ac.signal, body: frames });
         if (!up.ok) throw new Error('Upload channel unavailable: ' + up.status);
         var status = 0, count = 0, done = false;
         while (!ackCount || !done) {
@@ -2014,6 +2058,65 @@
   }
   $('testConnection').addEventListener('click', function () { testRelay(false); });
   $('testStreaming').addEventListener('click', function () { testRelay(true); });
+  $('toggleOrdered').textContent = ORDERED_EXPERIMENT ? 'Use normal serial uploads (reload)' : 'Try parallel ordered uploads (reload)';
+  $('toggleOrdered').addEventListener('click', function () {
+    var u = new URL(location.href), h = new URLSearchParams(u.hash.slice(1));
+    u.searchParams.delete('ordered');
+    if (ORDERED_EXPERIMENT) h.delete('ordered'); else h.set('ordered','1');
+    if ($('url').value.trim()) h.set('url',$('url').value.trim());
+    u.hash = h.toString();
+    // Changing only the fragment does not load a new document without reload.
+    if (u.search === location.search) { location.replace(u.href); location.reload(); }
+    else location.replace(u.href);
+  });
+
+  // Test interactive traffic using the same ordered lane as embedded games.
+  $('testGame50').addEventListener('click', async function () {
+    var button = $('testGame50'), result = $('testResult'), t = tunnel;
+    if (button.disabled || !t) return;
+    button.disabled = true; result.textContent = 'Opening test game connection…';
+    var id = t.nextId++, sent = [], samples = [], timeout, started = false, done = false;
+    var end;
+    function finish(ok) {
+      if (done) return;
+      done = true; clearTimeout(timeout);
+      if (t.sockets.has(id)) {
+        t.sockets.delete(id);
+        t.sendUp(frame(T.WS_CLOSE, id, new Uint8Array([3,232])), id, true);
+      }
+      end(ok);
+    }
+    var completed = new Promise(function (resolve) { end = resolve; });
+    t.sockets.set(id, {
+      opened: function () {
+        started = true; result.textContent = 'Sending 100 messages at 50 updates per second…';
+        var start = performance.now();
+        (async function () {
+          for (var i=0; i<100 && !done; i++) {
+            var wait = start + i*20 - performance.now();
+            if (wait > 0) await new Promise(function (r) { setTimeout(r, wait); });
+            if (done) break;
+            sent.push(performance.now());
+            t.sendUp(frame(T.WS_MSG, id, join([new Uint8Array([1]), enc.encode('echo')])), id, true);
+          }
+        })();
+      },
+      message: function (text, bytes) {
+        if (!started || !sent.length || dec.decode(bytes) !== 'echo') return;
+        samples.push(performance.now() - sent.shift());
+        if (samples.length === 100) finish(true);
+      },
+      closed: function () { finish(false); },
+      failed: function () { finish(false); }
+    });
+    timeout = setTimeout(function () { finish(false); }, 15000);
+    t.sendUp(frame(T.WS_OPEN, id, enc.encode(JSON.stringify({url:'wss://somestuffserver.koyeb.app/wsstest', protocols:[], headers:{}}))), id, true);
+    var ok = await completed;
+    samples.sort(function (a,b) { return a-b; });
+    result.textContent = ok ? '50/sec test: median ' + Math.round((samples[49]+samples[50])/2) + ' ms · p90 ' + Math.round(samples[89]) + ' ms · max ' + Math.round(samples[99]) + ' ms · 100/100 replies.' : 'Game test did not complete. Received ' + samples.length + '/100 replies.';
+    button.disabled = false;
+  });
+
 
   function setBusy() { $('progress').className = loading > 0 ? 'on' : ''; }
   function updateNav() {
@@ -2040,6 +2143,12 @@
     $('hudText').textContent = label;
     $('hudDot').className = 'dot ' + cls;
     $('hud').className = ($('hud').className.indexOf('open') >= 0 ? 'open ' : '') + (busy || cls === 'warn' ? '' : 'idle');
+    if (t) {
+      var samples = t.orderedTimes.slice().sort(function (a,b) { return a-b; });
+      $('orderMetrics').textContent = (t.orderedChecking ? 'Checking ordered support' : t.orderedEnabled ? 'Parallel ordered (experimental)' : ORDERED_EXPERIMENT ? 'Serial ordered (relay does not support experiment)' : 'Serial ordered') +
+        (t.orderedBroken ? ' · Failed; reload' : ' · ' + t.orderedSent + ' frames / ' + t.orderedPosts + ' POSTs' +
+         (samples.length ? ' · Queue median ' + Math.round(samples[Math.floor(samples.length/2)]) + ' ms · p90 ' + Math.round(samples[Math.ceil(samples.length*.9)-1]) + ' ms' : ''));
+    }
     if (t) $('infoMode').textContent = t.streamReady ? 'one streaming POST' : t.streamProbing ? 'batched POSTs (testing streaming)' : 'batched POSTs';
     if ($('hud').className.indexOf('open') < 0) return;
     var rows = [], i, list = t ? t.waitq.concat(t.lowq).slice(0, 40).map(function (w) { return ['wait', w.url]; }) : [];
