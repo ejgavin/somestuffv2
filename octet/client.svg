@@ -189,7 +189,7 @@
               <div class="diagStat pass"><strong id="diagPass">0</strong><span>Passed</span></div>
               <div class="diagStat warn"><strong id="diagWarn">0</strong><span>Warnings</span></div>
               <div class="diagStat fail"><strong id="diagFail">0</strong><span>Failed</span></div>
-              <div class="diagStat"><strong id="diagSkip">0</strong><span>Skipped</span></div>
+              <div class="diagStat"><strong id="diagSkip">0</strong><span>Unavailable / skipped</span></div>
             </div>
             <div class="diagProgressWrap">
               <progress id="diagProgress" value="0" max="17" aria-label="Diagnostic test progress"></progress>
@@ -260,6 +260,12 @@
       return dup && !hasType;
     } catch (e) { return false; }
   })();
+
+  // This public ingress was verified to buffer streaming request bodies
+  // until EOF. Do not launch an automatic open POST for this deployment.
+  // Manual diagnostics remain available to retest the actual path.
+  var BATCH_ONLY_SERVERS = ['https://somestuffserver.koyeb.app/api/octet'];
+  var AUTO_STREAM_UP = STREAM_UP && BATCH_ONLY_SERVERS.indexOf(SERVER) < 0;
 
   // ---- compressed responses stay compressed on the wire and are unpacked here ----
   var ENC = (function () {
@@ -434,7 +440,7 @@
   // A buffered connection must never delay initial page requests.
   Tunnel.prototype.startUp = function () {
     var self = this;
-    if (!STREAM_UP || this.streamDead || this.ac) return;
+    if (!AUTO_STREAM_UP || this.streamDead || this.ac) return;
     this.streamProbing = true; this.mode = 'batch';
     var ctrl, ac = new AbortController();
     var body = new ReadableStream({ start: function (c) { ctrl = c; } });
@@ -2432,15 +2438,15 @@
     });
   }
   async function diagStreaming(signal){
-    if(!STREAM_UP)return {state:'skip',detail:'Streaming request bodies are not available on this browser or connection. Batched POSTs remain supported.'};
-    var channel=new DiagnosticChannel(signal),ctrl,closed=false,upload,failed=false,streamTrace;
+    if(!STREAM_UP)return {state:'unsupported',detail:'Continuous streaming is unavailable in this browser or connection. Normal batched uploads do not require it.'};
+    var channel=new DiagnosticChannel(signal),ctrl,closed=false,upload,failed=false,streamTrace,uploadResponse=null;
     var limit=setTimeout(function(){channel.close();},18000);
     try{
       await channel.open();
       var stream=new ReadableStream({start:function(c){ctrl=c;}});
       var streamOpts={method:'POST',headers:{'content-type':'application/octet-stream'},body:stream,duplex:'half',signal:channel.ac.signal};
       streamTrace=diagTraceStart(channel.trace,SERVER+'/up'+channel.qs,streamOpts,18000);
-      upload=fetch(streamTrace?streamTrace.url:SERVER+'/up'+channel.qs,streamOpts).then(function(r){diagTraceResponse(streamTrace,r);diagStatus(r);if(!closed)throw diagError('Upload ended before the body was closed.');diagTraceEnd(streamTrace,'Streaming POST closed normally');return true;}).catch(function(e){diagTraceException(channel.trace,'STREAM UPLOAD ERROR',e);diagTraceEnd(streamTrace,'Streaming POST failed');failed=true;channel.close();return false;});
+      upload=fetch(streamTrace?streamTrace.url:SERVER+'/up'+channel.qs,streamOpts).then(function(r){uploadResponse=r;diagTraceResponse(streamTrace,r);diagStatus(r);if(!closed)throw diagError('Upload ended before the body was closed.');diagTraceEnd(streamTrace,'Streaming POST closed normally');return true;}).catch(function(e){diagTraceException(channel.trace,'STREAM UPLOAD ERROR',e);diagTraceEnd(streamTrace,'Streaming POST failed');failed=true;channel.close();return false;});
       var samples=[];
       for(var i=0;i<2;i++){
         var start=performance.now(),timer;
@@ -2451,9 +2457,14 @@
         finally{clearTimeout(timer);}
         if(!early){
           diagTraceEvent(channel.trace,'STREAM PROBE','No acknowledgement before POST close; completing request to check buffering.');
-          closed=true;ctrl.close();await pending;await upload;
+          var closeAt=performance.now(),openMs=closeAt-start;
+          closed=true;ctrl.close();await pending;
+          var afterClose=performance.now()-closeAt;
+          await upload;
           if(failed)throw diagError('Streaming upload was rejected.');
-          return {state:'warn',detail:'Reply arrived only after the POST closed. The connection buffers uploads; normal batched mode is required.'};
+          var observed='';
+          try{var requestHeaders=JSON.parse(uploadResponse.headers.get('x-octet-observed-request')||'{}');if(requestHeaders['content-length'])observed=' · relay received Content-Length '+requestHeaders['content-length'];}catch(e){}
+          return {state:'unsupported',detail:'Confirmed unavailable on this path: no reply during '+diagTime(openMs)+' with POST open; reply '+diagTime(afterClose)+' after closing · HTTP '+uploadResponse.status+observed+'. Normal batched uploads work; this is not a connection failure.'};
         }
         samples.push(performance.now()-start);
       }
@@ -2482,12 +2493,12 @@
   function setDiagnosticRow(id,state,detail){
     $('diag-row-'+id).setAttribute('data-state',state);
     $('diag-detail-'+id).textContent=detail;
-    $('diag-badge-'+id).textContent={pending:'Pending',running:'Running',pass:'Passed',warn:'Warning',fail:'Failed',skip:'Skipped'}[state];
+    $('diag-badge-'+id).textContent={pending:'Pending',running:'Running',pass:'Passed',warn:'Warning',fail:'Failed',skip:'Skipped',unsupported:'Unavailable'}[state];
   }
   function diagSummarize(start,done){
     var states=diagnosticTests.map(function(t){return $('diag-row-'+t[0]).getAttribute('data-state');});
     function count(s){return states.filter(function(v){return v===s;}).length;}
-    $('diagPass').textContent=count('pass');$('diagWarn').textContent=count('warn');$('diagFail').textContent=count('fail');$('diagSkip').textContent=count('skip');
+    $('diagPass').textContent=count('pass');$('diagWarn').textContent=count('warn');$('diagFail').textContent=count('fail');$('diagSkip').textContent=count('skip')+count('unsupported');
     var complete=states.length-count('pending')-count('running');
     $('diagProgress').value=complete;
     $('diagProgress').max=states.length;
@@ -2551,7 +2562,7 @@
         var checks=[['Fetch',typeof fetch==='function'],['ReadableStream',typeof ReadableStream==='function'],['AbortController',typeof AbortController==='function'],['TextEncoder/Decoder',typeof TextEncoder==='function'&&typeof TextDecoder==='function'],['Secure random',typeof crypto!=='undefined'&&typeof crypto.getRandomValues==='function'],['DOMParser',typeof DOMParser==='function']];
         var missing=checks.filter(function(c){return !c[1];}).map(function(c){return c[0];});
         diagCheck(!missing.length,'Missing browser support: '+missing.join(', '));
-        return 'All '+checks.length+' core APIs available · compression: '+(typeof DecompressionStream==='function'?'available':'unavailable')+' · request streaming: '+(STREAM_UP?'candidate':'unavailable');
+        return 'All '+checks.length+' core APIs available · compression: '+(typeof DecompressionStream==='function'?'available':'unavailable')+' · request streaming API: '+(STREAM_UP?'candidate':'unavailable')+' · automatic streaming: '+(AUTO_STREAM_UP?'enabled':'disabled; batched uploads');
       });
       await step('codec',async function(){
         var data=enc.encode('Octet ✓'),f=frame(T.DATA,0x12345678,data),header=new DataView(f.buffer);
