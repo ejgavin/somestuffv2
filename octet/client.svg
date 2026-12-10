@@ -724,13 +724,31 @@
       if (!transform && code.indexOf('location') < 0) return code;
       var out = [], seg = '', i = 0, n = code.length, c, j, nx, ch;
       var tpl = false, tbuf = '', stack = [], depth = 0, last = '', word = '';
+      // Track import(...) as tokens, not just a string pattern. A method named
+      // import is legal in objects/classes and has a body after its parameters.
+      // Do not rewrite the name of such a method as a dynamic import call.
+      var methods = new Set(), parens = 0, imports = new Map(), pending = null, closed = null, written = 0;
+      function token(t, at) {
+        if (closed !== null && t === '{') methods.add(closed);
+        closed = null;
+        if (t === '(') {
+          if (pending !== null) imports.set(parens, pending);
+          parens++;
+        } else if (t === ')') {
+          parens--;
+          if (imports.has(parens)) { closed = imports.get(parens); imports.delete(parens); }
+        }
+        pending = t === 'import' ? at : null;
+      }
+      function part(s, executable) {
+        if (s) { out.push({ text: s, at: written, executable: executable }); written += s.length; }
+      }
       function emitCode() {
         if (!seg) return;
-        var fixed = fixCode(seg);
-        out.push(transform ? transform(fixed) : fixed);
+        part(seg, true);
         seg = '';
       }
-      function emit(s) { emitCode(); out.push(s); }
+      function emit(s) { emitCode(); part(s, false); }
       while (i < n) {
         c = code.charAt(i);
         if (tpl) {                                    // template literal text
@@ -743,9 +761,10 @@
         if (c === '"' || c === "'") {
           j = i + 1;
           while (j < n && code.charAt(j) !== c) { if (code.charAt(j) === '\\') j++; j++; }
+          token('literal', i);
           emit(code.slice(i, j + 1)); i = j + 1; last = '"'; word = ''; continue;
         }
-        if (c === '`') { tpl = true; tbuf = '`'; i++; continue; }
+        if (c === '`') { token('literal', i); tpl = true; tbuf = '`'; i++; continue; }
         if (c === '/') {
           nx = code.charAt(i + 1);
           if (nx === '/') { j = code.indexOf('\n', i); if (j < 0) j = n; emit(code.slice(i, j)); i = j; continue; }
@@ -761,19 +780,20 @@
               else if (ch === '/' && !cls) { ok = true; break; }
               j++;
             }
-            if (ok) { emit(code.slice(i, j + 1)); i = j + 1; last = '"'; word = ''; continue; }
+            if (ok) { token('literal', i); emit(code.slice(i, j + 1)); i = j + 1; last = '"'; word = ''; continue; }
           }
-          seg += c; i++; last = '/'; word = ''; continue;
+          token(c, i); seg += c; i++; last = '/'; word = ''; continue;
         }
         if (/[A-Za-z_$]/.test(c)) {
           j = i + 1; while (j < n && /[\w$]/.test(code.charAt(j))) j++;
-          word = code.slice(i, j); seg += word; i = j; last = 'a'; continue;
+          word = code.slice(i, j); token(word, i); seg += word; i = j; last = 'a'; continue;
         }
         if (c >= '0' && c <= '9') {
           j = i + 1; while (j < n && /[\w.]/.test(code.charAt(j))) j++;
-          seg += code.slice(i, j); i = j; last = '0'; word = ''; continue;
+          token('number', i); seg += code.slice(i, j); i = j; last = '0'; word = ''; continue;
         }
         if (c === ' ' || c === '\n' || c === '\t' || c === '\r') { seg += c; i++; continue; }
+        token(c, i);
         if (c === '{') depth++;
         else if (c === '}') {
           if (depth === 0 && stack.length) {          // end of a ${ } expression: back into the template
@@ -784,9 +804,27 @@
         }
         seg += c; i++; last = c; word = '';
       }
-      if (tpl) out.push(tbuf);
+      if (tpl) part(tbuf, false);
       emit('');
-      return out.join('');
+      function rewrite(s) {
+        var fixed = fixCode(s);
+        return transform ? transform(fixed) : fixed;
+      }
+      // Split executable parts only at confirmed method names; all other
+      // source still goes through the normal location/import transformations.
+      var methodOffsets = Array.from(methods).sort(function (a, b) { return a - b; }), next = 0;
+      return out.map(function (p) {
+        if (!p.executable) return p.text;
+        while (next < methodOffsets.length && methodOffsets[next] < p.at) next++;
+        if (next >= methodOffsets.length || methodOffsets[next] >= p.at + p.text.length) return rewrite(p.text);
+        var res = '', start = 0;
+        while (next < methodOffsets.length && methodOffsets[next] < p.at + p.text.length) {
+          var pos = methodOffsets[next++] - p.at;
+          res += rewrite(p.text.slice(start, pos)) + 'import';
+          start = pos + 6;
+        }
+        return res + rewrite(p.text.slice(start));
+      }).join('');
     }
 
     // ---- es modules ----
@@ -1077,6 +1115,86 @@
       try { ok = !!window[name]; } catch (e) { ok = false; }
       if (!ok) { var st = memStorage(); try { Object.defineProperty(window, name, { configurable: true, get: function () { return st; } }); } catch (e) {} }
     });
+    // Web Locks cannot acquire native origin-scoped locks in an opaque frame.
+    // Octet pages have independent in-memory state, so provide actual FIFO
+    // shared/exclusive scheduling within the current isolated document only.
+    // Do not grant access to the host browser's locks or other relay pages.
+    function makePageLocks() {
+      var groups = new Map();
+      function abortReason(signal) {
+        return signal && signal.reason !== undefined ? signal.reason : new DOMException('Lock request aborted', 'AbortError');
+      }
+      function cleanup(g, name) {
+        if (!g.queue.length && !g.held.length) groups.delete(name);
+      }
+      function canGrant(g, mode) {
+        return !g.held.length || mode === 'shared' && g.held.every(function (h) { return h.mode === 'shared'; });
+      }
+      function grant(g, item) {
+        if (item.signal) item.signal.removeEventListener('abort', item.abort);
+        g.held.push(item);
+        Promise.resolve().then(function () {
+          return item.callback(Object.freeze({ name: item.name, mode: item.mode }));
+        }).then(function (value) { finish(); item.resolve(value); }, function (err) { finish(); item.reject(err); });
+        function finish() {
+          var i = g.held.indexOf(item);
+          if (i >= 0) g.held.splice(i, 1);
+          pump(g, item.name);
+        }
+      }
+      function pump(g, name) {
+        while (g.queue.length && canGrant(g, g.queue[0].mode)) {
+          grant(g, g.queue.shift());
+        }
+        cleanup(g, name);
+      }
+      return {
+        request: function (name, options, callback) {
+          if (typeof options === 'function') { callback = options; options = {}; }
+          options = options || {};
+          return new Promise(function (resolve, reject) {
+            name = String(name);
+            var mode = options.mode || 'exclusive', signal = options.signal;
+            if (typeof callback !== 'function' || (mode !== 'exclusive' && mode !== 'shared')) throw new TypeError('Invalid lock request');
+            if (name.charAt(0) === '-' || options.steal) throw new DOMException('Unsupported lock option', 'NotSupportedError');
+            if (signal && options.ifAvailable) throw new DOMException('Invalid lock options', 'NotSupportedError');
+            if (signal && signal.aborted) { reject(abortReason(signal)); return; }
+            var g = groups.get(name);
+            if (!g) { g = { queue: [], held: [] }; groups.set(name, g); }
+            if (options.ifAvailable && (g.queue.length || !canGrant(g, mode))) {
+              Promise.resolve().then(function () { return callback(null); }).then(resolve, reject);
+              return;
+            }
+            var item = { name: name, mode: mode, signal: signal, callback: callback, resolve: resolve, reject: reject, abort: null };
+            item.abort = function () {
+              var i = g.queue.indexOf(item);
+              if (i < 0) return;
+              g.queue.splice(i, 1);
+              signal.removeEventListener('abort', item.abort);
+              reject(abortReason(signal));
+              pump(g, name);
+            };
+            if (signal) signal.addEventListener('abort', item.abort, { once: true });
+            g.queue.push(item);
+            pump(g, name);
+          });
+        },
+        query: function () {
+          var result = { held: [], pending: [] };
+          groups.forEach(function (g) {
+            g.held.forEach(function (a) { result.held.push({ name: a.name, mode: a.mode, clientId: 'isolated-page' }); });
+            g.queue.forEach(function (a) { result.pending.push({ name: a.name, mode: a.mode, clientId: 'isolated-page' }); });
+          });
+          return Promise.resolve(result);
+        }
+      };
+    }
+    try {
+      if (window.location.origin === 'null') {
+        var pageLocks = makePageLocks();
+        Object.defineProperty(Navigator.prototype, 'locks', { configurable: true, get: function () { return pageLocks; } });
+      }
+    } catch (e) {}
     var swStub = {
       register: function () { return Promise.reject(new Error('service workers are unavailable here')); },
       getRegistration: function () { return Promise.resolve(undefined); },
