@@ -74,6 +74,47 @@
         .relay-tests button { border:1px solid var(--line); border-radius:7px; padding:6px 8px; background:var(--panel2); color:var(--text); font:inherit; cursor:pointer; }
         .relay-tests button:disabled { opacity:.5; cursor:default; }
         #testResult { margin-top:7px; color:var(--dim); font-size:12px; line-height:1.4; overflow-wrap:anywhere; }
+        #diagPage { display:none; position:absolute; inset:0; z-index:20; background:var(--bg); color:var(--text); overflow:hidden; }
+        #diagPage.open { display:flex; flex-direction:column; }
+        .diagTop { flex:none; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; padding:12px 18px; border-bottom:1px solid var(--line); background:var(--panel); }
+        .diagBack { display:flex; align-items:center; gap:8px; }
+        .diagBack span { font-size:14px; font-weight:650; }
+        .diagActions { display:flex; gap:6px; flex-wrap:wrap; }
+        .diagBtn { border:1px solid var(--line); border-radius:8px; padding:7px 11px; background:var(--panel2); color:var(--text); font:inherit; cursor:pointer; white-space:nowrap; }
+        .diagBtn.primary { background:var(--accent); border-color:transparent; color:#fff; }
+        .diagBtn:disabled { opacity:.45; cursor:default; }
+        #diagBody { min-height:0; flex:1; overflow:auto; overscroll-behavior:contain; padding:24px 18px 36px; }
+        .diagWrap { max-width:960px; margin:0 auto; }
+        .diagEyebrow { margin:0 0 8px; color:var(--accent); font-size:11px; letter-spacing:.12em; text-transform:uppercase; font-weight:700; }
+        #diagHeadline { font-size:clamp(23px,4vw,34px); letter-spacing:-.035em; margin:0 0 6px; line-height:1.15; }
+        .diagIntro { margin:0 0 14px; color:var(--dim); max-width:74ch; }
+        #diagEnvironment { color:var(--dim); font-size:12px; overflow-wrap:anywhere; }
+        .diagOptions { display:flex; align-items:center; gap:8px; color:var(--dim); font-size:12px; margin:12px 0; }
+        .diagOptions input { accent-color:var(--accent); }
+        .diagStats { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; margin:18px 0 12px; }
+        .diagStat { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:12px; }
+        .diagStat strong { display:block; font-size:25px; line-height:1.05; margin-bottom:4px; font-variant-numeric:tabular-nums; }
+        .diagStat span { color:var(--dim); font-size:12px; }
+        .diagStat.pass strong { color:var(--good); } .diagStat.warn strong { color:var(--warn); } .diagStat.fail strong { color:var(--bad); }
+        .diagProgressWrap { display:flex; align-items:center; gap:10px; margin-bottom:18px; }
+        #diagProgress { width:100%; height:7px; accent-color:var(--accent); border:0; border-radius:99px; overflow:hidden; background:var(--panel2); }
+        #diagProgress::-webkit-progress-bar { background:var(--panel2); } #diagProgress::-webkit-progress-value { background:var(--accent); }
+        #diagProgressText { color:var(--dim); font-size:12px; white-space:nowrap; }
+        .diagGroup { font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.07em; color:var(--dim); margin:22px 0 8px; }
+        .diagRow { min-height:58px; display:flex; justify-content:space-between; align-items:flex-start; gap:12px; padding:12px; background:var(--panel); border:1px solid var(--line); border-bottom:0; }
+        .diagGroup + .diagRow { border-radius:11px 11px 0 0; }
+        .diagRow:has(+ .diagGroup), .diagRow:last-child { border-bottom:1px solid var(--line); border-radius:0 0 11px 11px; }
+        .diagRowText { flex:1; min-width:0; }
+        .diagRowText strong { font-size:13px; }
+        .diagDetail { color:var(--dim); font-size:12px; margin-top:4px; overflow-wrap:anywhere; }
+        .diagBadge { flex:none; border-radius:7px; padding:4px 7px; font-size:11px; font-weight:650; background:var(--panel2); color:var(--dim); }
+        .diagRow[data-state="pass"] .diagBadge { color:var(--good); background:color-mix(in srgb,var(--good) 13%,var(--panel)); }
+        .diagRow[data-state="warn"] .diagBadge { color:var(--warn); background:color-mix(in srgb,var(--warn) 13%,var(--panel)); }
+        .diagRow[data-state="fail"] .diagBadge { color:var(--bad); background:color-mix(in srgb,var(--bad) 13%,var(--panel)); }
+        .diagRow[data-state="running"] .diagBadge { color:var(--accent); }
+        #diagCopyStatus { color:var(--dim); font-size:12px; align-self:center; }
+        #openDiagnostics { width:100%; margin-top:4px; font-weight:650; }
+        @media(max-width:460px) { .diagTop {padding:10px;} #diagBody {padding:15px 10px 30px;} .diagStats {grid-template-columns:repeat(2,minmax(0,1fr));} .diagProgressWrap {align-items:flex-start;flex-direction:column;} }
       </style>
 
       <div id="topbar">
@@ -114,8 +155,43 @@
           <div class="opt"><div>Block ads &amp; trackers<small>Faster pages, fewer stuck loads</small></div><label class="switch"><input type="checkbox" id="blockAds" checked="checked" /><span></span></label></div>
           <div class="opt disabled" id="storeOpt"><div>Real storage<small>Unavailable in isolated pages</small></div><label class="switch"><input type="checkbox" id="storage" disabled="disabled" /><span></span></label></div>
           <div class="info"><div>Relay: <span id="infoServer"></span></div><div>Upload channel: <span id="infoMode">-</span></div></div>
-          <div class="info" id="orderMetrics">Game upload stats: waiting for messages</div><button id="toggleOrdered" type="button" style="margin:6px 0;">Switch ordered upload mode (reload)</button><div class="relay-tests"><button id="testConnection" type="button">Test connection</button><button id="testStreaming" type="button">Test streaming upload</button><button id="testGame50" type="button">Test 50 game updates/sec</button></div>
+          <div class="relay-tests"><button id="openDiagnostics" type="button">Open full diagnostics</button><button id="testConnection" type="button">Test connection</button><button id="testStreaming" type="button">Test streaming upload</button></div>
           <div id="testResult" role="status" aria-live="polite"></div>
+        </div>
+      </div>
+      <div id="diagPage" aria-hidden="true">
+        <div class="diagTop">
+          <div class="diagBack">
+            <button class="icon" id="diagClose" title="Back to Octet"><svg class="ic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
+            <span>Diagnostics</span>
+          </div>
+          <div class="diagActions">
+            <span id="diagCopyStatus" role="status"></span>
+            <button class="diagBtn" id="diagCopy" disabled="disabled">Copy report</button>
+            <button class="diagBtn" id="diagCancel" disabled="disabled">Stop</button>
+            <button class="diagBtn primary" id="diagRun">Run again</button>
+          </div>
+        </div>
+        <div id="diagBody">
+          <div class="diagWrap">
+            <p class="diagEyebrow">Octet relay · connection inspector</p>
+            <h1 id="diagHeadline">Connection diagnostics</h1>
+            <p class="diagIntro">A complete check of your client, relay transport, binary data, multiplexed requests, isolated page rendering and WebSockets. Uses an independent session; your current page is not changed.</p>
+            <div id="diagEnvironment">Preparing relay information…</div>
+            <label class="diagOptions"><input id="diagInternet" type="checkbox" checked="checked"/> Include public HTTPS and project WebSocket echo checks (optional)</label>
+            <div class="diagStats">
+              <div class="diagStat pass"><strong id="diagPass">0</strong><span>Passed</span></div>
+              <div class="diagStat warn"><strong id="diagWarn">0</strong><span>Warnings</span></div>
+              <div class="diagStat fail"><strong id="diagFail">0</strong><span>Failed</span></div>
+              <div class="diagStat"><strong id="diagSkip">0</strong><span>Skipped</span></div>
+            </div>
+            <div class="diagProgressWrap">
+              <progress id="diagProgress" value="0" max="17" aria-label="Diagnostic test progress"></progress>
+              <span id="diagProgressText" role="status" aria-live="polite">Ready</span>
+            </div>
+            <div id="diagResults"></div>
+
+          </div>
         </div>
       </div>
       <div id="statusBar"><span id="status">Ready</span><button id="skipBtn">Show page now</button></div>
@@ -136,7 +212,6 @@
   var TOKEN = hash.get('t') || '';
   var servedByHttp = location.protocol.indexOf('http') === 0;
   var dev = servedByHttp && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
-  var ORDERED_EXPERIMENT = new URLSearchParams(location.search).get('ordered') === '1' || hash.get('ordered') === '1';
   var wanted = (hash.get('server') || '').replace(/\/+$/, '');
   var SERVER, needConfirm = false;
   var ownDir = location.pathname.replace(/\/[^\/]*$/, '');            // folder this file was served from
@@ -227,9 +302,7 @@
     this.waitq = [];              // requests waiting for a free lane (never dropped)
     this.lowq = [];               // same, for images and fonts: they go after everything else
     this.inflight = 0;
-    this.laneO = { out: [], busy: 0, max: 1, scheduled: false, until: 0 };
-    this.orderedChecking = ORDERED_EXPERIMENT; this.orderedEnabled = false;
-    this.orderedSeq = 0; this.orderedBroken = false; this.orderedTimes = []; this.orderedSent = 0; this.orderedPosts = 0;   // ordered lane (websocket frames)
+    this.laneO = { out: [], busy: 0, max: 1, scheduled: false, until: 0 };   // ordered lane (websocket frames)
     this.laneP = { out: [], busy: 0, max: 8, scheduled: false, until: 0 };   // parallel lane (requests)
     this.streamReady = false; this.streamDead = false; this.streamProbing = false;
     this.state = 'connecting';    // connecting | online | busy | offline
@@ -237,20 +310,9 @@
     this.mode = 'batch'; this.ctrl = null; this.ac = null;
     this.buf = new Uint8Array(0);
     this.listen();
-    if (ORDERED_EXPERIMENT) this.checkOrdered(); else this.startUp();
+    this.startUp();
     this.watch();
   }
-  Tunnel.prototype.checkOrdered = async function () {
-    var ac = new AbortController(), timer = setTimeout(function () { ac.abort(); }, 4000);
-    try {
-      var r = await fetch(this.server + '/transport-check', {cache:'no-store', signal:ac.signal});
-      if (r.ok && (await r.json()).orderedUploads === 1) {
-        this.orderedEnabled = true; this.laneO.max = 4;
-      }
-    } catch (e) {} finally {
-      clearTimeout(timer); this.orderedChecking = false; this.flush(this.laneO);
-    }
-  };
   Tunnel.prototype.qs = function () {
     return '?sid=' + this.sid + (TOKEN ? '&t=' + encodeURIComponent(TOKEN) : '');
   };
@@ -437,8 +499,7 @@
       try { this.ctrl.enqueue(bytes); return; } catch (e) { this.dropStream('stream closed', false); return; }
     }
     var lane = ordered ? this.laneO : this.laneP;
-    if (ordered && this.orderedBroken) { this.upFail('Ordered upload failed; reload Octet', [id]); return; }
-    lane.out.push({ b: bytes, id: id, at: performance.now() });
+    lane.out.push({ b: bytes, id: id });
     if (this.streamReady) { this.drainStream(); return; }
     this.flush(lane);
   };
@@ -449,13 +510,12 @@
     var run = function () {
       lane.scheduled = false;
       if (self.streamReady) { self.drainStream(); return; }
-      if (lane === self.laneO && self.orderedChecking) return;
-      while (lane.out.length && lane.busy < lane.max && lane.until <= Date.now() && !(lane === self.laneO && self.orderedBroken)) {
+      while (lane.out.length && lane.busy < lane.max && lane.until <= Date.now()) {
         // Keep small bursts coalesced while splitting large request batches
         // into independent POSTs. Never split one request's frame sequence,
         // and keep WebSocket control/message frames strictly ordered.
         var count = lane.out.length;
-        if (lane === self.laneP || (lane === self.laneO && self.orderedEnabled)) {
+        if (lane === self.laneP) {
           var bytes = 0;
           count = 0;
           while (count < lane.out.length && count < 8) {
@@ -465,11 +525,6 @@
           }
         }
         var items = lane.out.splice(0, count);
-        if (lane === self.laneO) {
-          self.orderedPosts++; self.orderedSent += items.length;
-          for (var item of items) self.orderedTimes.push(performance.now() - item.at);
-          if (self.orderedTimes.length > 200) self.orderedTimes.splice(0, self.orderedTimes.length - 200);
-        }
         lane.busy++;
         self.post(items, lane).then(function () {
           lane.busy--;
@@ -485,7 +540,6 @@
   };
   Tunnel.prototype.post = async function (items, lane) {
     var self = this;
-    if (lane === this.laneO && this.orderedEnabled) return this.postOrdered(items);
     try {
       var r = await fetch(this.server + '/up' + this.qs(), {
         method: 'POST',
@@ -502,27 +556,6 @@
       if (!r.ok) throw new Error('upstream channel ' + r.status);
     } catch (e) {
       this.upFail(String(e.message || e), items.map(function (x) { return x.id; }).filter(function (x) { return x != null; }));
-    }
-  };
-
-  Tunnel.prototype.postOrdered = async function (items) {
-    var seq = this.orderedSeq++, body = join(items.map(function (x) { return x.b; }));
-    // All retries use exactly the same number and bytes. The receiver deduplicates.
-    for (var attempt = 0; attempt < 3 && !this.orderedBroken; attempt++) {
-      var ac = new AbortController(), timer = setTimeout(function () { ac.abort(); }, 4000);
-      try {
-        var r = await fetch(this.server + '/up' + this.qs() + '&seq=' + seq, { method: 'POST', body: body, signal: ac.signal });
-        if (r.ok) return;
-        if (r.status !== 429 && r.status < 500) break;
-      } catch (e) {} finally { clearTimeout(timer); }
-      await new Promise(function (resolve) { setTimeout(resolve, 150); });
-    }
-    // Do not silently fall back mid-session: later frames may be waiting at
-    // the receiver. End the affected WebSockets and require a fresh session.
-    if (!this.orderedBroken) {
-      this.orderedBroken = true; this.laneO.out.length = 0;
-      fetch(this.server + '/up' + this.qs() + '&orderedAbort=1', {method:'POST'}).catch(function () {});
-      this.upFail('Ordered upload failed; reload Octet', Array.from(this.sockets.keys()));
     }
   };
 
@@ -2058,63 +2091,384 @@
   }
   $('testConnection').addEventListener('click', function () { testRelay(false); });
   $('testStreaming').addEventListener('click', function () { testRelay(true); });
-  $('toggleOrdered').textContent = ORDERED_EXPERIMENT ? 'Use normal serial uploads (reload)' : 'Try parallel ordered uploads (reload)';
-  $('toggleOrdered').addEventListener('click', function () {
-    var u = new URL(location.href), h = new URLSearchParams(u.hash.slice(1));
-    u.searchParams.delete('ordered');
-    if (ORDERED_EXPERIMENT) h.delete('ordered'); else h.set('ordered','1');
-    if ($('url').value.trim()) h.set('url',$('url').value.trim());
-    u.hash = h.toString();
-    // Changing only the fragment does not load a new document without reload.
-    if (u.search === location.search) { location.replace(u.href); location.reload(); }
-    else location.replace(u.href);
-  });
 
-  // Test interactive traffic using the same ordered lane as embedded games.
-  $('testGame50').addEventListener('click', async function () {
-    var button = $('testGame50'), result = $('testResult'), t = tunnel;
-    if (button.disabled || !t) return;
-    button.disabled = true; result.textContent = 'Opening test game connection…';
-    var id = t.nextId++, sent = [], samples = [], timeout, started = false, done = false;
-    var end;
-    function finish(ok) {
-      if (done) return;
-      done = true; clearTimeout(timeout);
-      if (t.sockets.has(id)) {
-        t.sockets.delete(id);
-        t.sendUp(frame(T.WS_CLOSE, id, new Uint8Array([3,232])), id, true);
+  // In-client diagnostics: separate session, bounded samples, no browsing
+  // cookies, history, page state or active WebSockets are changed.
+  var diagnosticsRun = null, diagnosticsReport = '';
+  var diagnosticTests = [
+    ['browser','Browser capabilities','Client'],
+    ['codec','Octet binary frame codec','Client'],
+    ['sandbox','Isolated page rendering','Client'],
+    ['health','Relay health endpoint','Connection'],
+    ['protocol','HTTP protocol and connection metadata','Connection'],
+    ['down','Download stream & immediate heartbeat','Connection'],
+    ['ping','Batched upload & round-trip latency','Connection'],
+    ['text','Text response and headers','Data transfer'],
+    ['echo','Binary POST body round trip','Data transfer'],
+    ['binary','256 KiB download integrity','Data transfer'],
+    ['gzip','Compressed response handling','Data transfer'],
+    ['multi','Concurrent request multiplexing','Data transfer'],
+    ['http','HEAD, redirect and HTTP error status','Data transfer'],
+    ['ws','WebSocket frame round trip','WebSockets'],
+    ['external','Real HTTPS destination','Internet checks'],
+    ['realws','Real upstream WebSocket','Internet checks'],
+    ['stream','Continuous streaming upload','Transport options']
+  ];
+  function diagnosticElement(tag, className, content) {
+    var e = document.createElementNS('http://www.w3.org/1999/xhtml', tag);
+    if (className) e.className = className;
+    if (content !== undefined) e.textContent = content;
+    return e;
+  }
+  function diagTime(ms) { return Math.round(ms) + ' ms'; }
+  function diagError(code) { var e = new Error('Diagnostic failed'); e.diagnostic = code; return e; }
+  function diagErrorText(e) {
+    return e && e.diagnostic || (e && e.name === 'AbortError' ? 'Request cancelled or timed out.' : 'Connection or browser restriction prevented completion.');
+  }
+  function diagCheck(ok, reason) { if (!ok) throw diagError(reason); }
+  function diagStatus(r) {
+    if (!r.ok) throw diagError('Relay returned HTTP ' + r.status + (r.status === 429 ? ' (rate limited).' : '.'));
+  }
+  function diagBytes(size) {
+    var bytes = new Uint8Array(size);
+    for (var i=0; i<size; i++) bytes[i] = (i*31 + (i >>> 8)) & 255;
+    return bytes;
+  }
+  function diagEqual(a,b) {
+    if (a.length !== b.length) return false;
+    for (var i=0; i<a.length; i++) if(a[i] !== b[i]) return false;
+    return true;
+  }
+  function diagStats(values) {
+    var a = values.slice().sort(function(x,y){return x-y;}), n=a.length;
+    var mean=a.reduce(function(x,y){return x+y;},0)/n;
+    var sd=Math.sqrt(a.reduce(function(x,y){return x+Math.pow(y-mean,2);},0)/n);
+    return 'Median ' + diagTime((a[Math.floor((n-1)/2)]+a[Math.floor(n/2)])/2) +
+      ' · min ' + diagTime(a[0]) + ' · max ' + diagTime(a[n-1]) + ' · jitter (SD) ' + diagTime(sd) +
+      ' · ' + n + '/' + n + ' replies';
+  }
+  function diagProtocol(p) { return p === 'h2' ? 'HTTP/2' : /^h3/.test(p||'') ? 'HTTP/3' : p === 'http/1.1' ? 'HTTP/1.1' : p || 'Not reported'; }
+  // A timeout aborts the specific fetch, not the user's active browsing tunnel.
+  async function diagFetch(url, opts, parent, ms) {
+    var ac = new AbortController(), cancel = function(){ ac.abort(); };
+    if (parent.aborted) ac.abort();
+    else parent.addEventListener('abort', cancel, {once:true});
+    var timeout=setTimeout(cancel,ms||8000);
+    try {
+      var response=await fetch(url,Object.assign({cache:'no-store'},opts,{signal:ac.signal}));
+      if(response.ok && (!opts.method || opts.method==='GET')) response.diagText=await response.text();
+      return response;
+    } finally {clearTimeout(timeout); parent.removeEventListener('abort',cancel);}
+  }
+  function DiagnosticChannel(parent) {
+    this.ac = new AbortController();
+    this.parent=parent;
+    this.cancel=this.close.bind(this);
+    if(parent.aborted)this.ac.abort();else parent.addEventListener('abort',this.cancel,{once:true});
+    this.qs='?diag=1&sid='+Array.from(crypto.getRandomValues(new Uint8Array(16))).map(function(b){return (b%36).toString(36);}).join('')+(TOKEN?'&t='+encodeURIComponent(TOKEN):'');
+    this.reader=null;this.buf=new Uint8Array(0);this.nextId=1;this.stat=null;
+  }
+  DiagnosticChannel.prototype.close=function(){
+    this.parent.removeEventListener('abort',this.cancel);
+    this.ac.abort();
+    if(this.reader)this.reader.cancel().catch(function(){});
+  };
+  DiagnosticChannel.prototype.open=async function(){
+    // Keep the abort controller connected for the entire response-body lifetime.
+    var self=this,timer=setTimeout(function(){self.close();},8000),t=performance.now();
+    try {
+      var r=await fetch(SERVER+'/down'+this.qs,{cache:'no-store',signal:this.ac.signal});
+      diagStatus(r);diagCheck(r.body,'Browser did not provide a readable download stream.');
+      this.reader=r.body.getReader();
+      var headers=performance.now()-t;
+      var f=await this.wait(function(f){return f.type===T.PING && f.id===0;},8000);
+      return {headers:headers,first:performance.now()-t,mime:r.headers.get('content-type')||'Not reported'};
+    } finally {clearTimeout(timer);}
+  };
+  DiagnosticChannel.prototype.read=async function(deadline){
+    var self=this;
+    for(;;){
+      if(this.buf.length>=9){
+        var d=new DataView(this.buf.buffer,this.buf.byteOffset),n=d.getUint32(5);
+        if(n>4*1024*1024){this.close();throw diagError('A diagnostic frame exceeded the test safety limit.');}
+        if(this.buf.length>=n+9){
+          var f={type:this.buf[0],id:d.getUint32(1),payload:this.buf.slice(9,n+9)};
+          this.buf=this.buf.slice(n+9);
+          if(f.type===T.STAT){try{this.stat=JSON.parse(dec.decode(f.payload));}catch(e){}}
+          return f;
+        }
       }
-      end(ok);
+      var remaining=deadline-performance.now();
+      if(remaining<=0){this.close();throw diagError('Timed out waiting for a relay frame.');}
+      var timer=setTimeout(function(){self.close();},remaining);
+      try{
+        var x=await this.reader.read();
+        diagCheck(!x.done,'Download channel closed before the expected reply.');
+        this.buf=join([this.buf,x.value]);
+      }catch(e){if(this.ac.signal.aborted&&!this.parent.aborted)throw diagError('Timed out or lost the download channel.');throw e;}
+      finally{clearTimeout(timer);}
     }
-    var completed = new Promise(function (resolve) { end = resolve; });
-    t.sockets.set(id, {
-      opened: function () {
-        started = true; result.textContent = 'Sending 100 messages at 50 updates per second…';
-        var start = performance.now();
-        (async function () {
-          for (var i=0; i<100 && !done; i++) {
-            var wait = start + i*20 - performance.now();
-            if (wait > 0) await new Promise(function (r) { setTimeout(r, wait); });
-            if (done) break;
-            sent.push(performance.now());
-            t.sendUp(frame(T.WS_MSG, id, join([new Uint8Array([1]), enc.encode('echo')])), id, true);
-          }
-        })();
-      },
-      message: function (text, bytes) {
-        if (!started || !sent.length || dec.decode(bytes) !== 'echo') return;
-        samples.push(performance.now() - sent.shift());
-        if (samples.length === 100) finish(true);
-      },
-      closed: function () { finish(false); },
-      failed: function () { finish(false); }
+  };
+  DiagnosticChannel.prototype.wait=async function(match,ms){
+    var deadline=performance.now()+(ms||8000);
+    for(;;){var f=await this.read(deadline);if(match(f))return f;}
+  };
+  DiagnosticChannel.prototype.post=async function(body){
+    try{var r=await diagFetch(SERVER+'/up'+this.qs,{method:'POST',body:body},this.ac.signal,8000);diagStatus(r);return r.status;}
+    catch(e){this.close();throw e;}
+  };
+  DiagnosticChannel.prototype.ping=async function(){
+    var start=performance.now(),self=this;
+    var result=await Promise.all([this.post(frame(T.PING,0xFFFFFFFF)),this.wait(function(f){return f.type===T.PING&&f.id===0xFFFFFFFF;}).then(function(){return performance.now()-start;})]);
+    return result[1];
+  };
+  DiagnosticChannel.prototype.requests=async function(specs,parallel){
+    var self=this,begin=performance.now(),map=new Map(),batches=[];
+    specs.forEach(function(s){
+      var id=self.nextId++,parts=[frame(T.REQ,id,enc.encode(JSON.stringify({url:s.url,method:s.method||'GET',headers:s.headers||{}})))];
+      if(s.body){for(var i=0;i<s.body.length;i+=8192)parts.push(frame(T.BODY,id,s.body.slice(i,i+8192)));}
+      parts.push(frame(T.END,id));
+      batches.push(join(parts));
+      map.set(id,{id:id,status:0,headers:new Headers(),chunks:[],bytes:0,done:false,first:0,elapsed:0,error:false});
     });
-    timeout = setTimeout(function () { finish(false); }, 15000);
-    t.sendUp(frame(T.WS_OPEN, id, enc.encode(JSON.stringify({url:'wss://somestuffserver.koyeb.app/wsstest', protocols:[], headers:{}}))), id, true);
-    var ok = await completed;
-    samples.sort(function (a,b) { return a-b; });
-    result.textContent = ok ? '50/sec test: median ' + Math.round((samples[49]+samples[50])/2) + ' ms · p90 ' + Math.round(samples[89]) + ' ms · max ' + Math.round(samples[99]) + ' ms · 100/100 replies.' : 'Game test did not complete. Received ' + samples.length + '/100 replies.';
-    button.disabled = false;
+    var order=[];
+    var reading=(async function(){
+      var deadline=performance.now()+12000,remaining=map.size;
+      while(remaining){
+        var f=await self.read(deadline),r=map.get(f.id);
+        if(!r||r.done)continue;
+        if(f.type===T.HEAD){var h=JSON.parse(dec.decode(f.payload));r.status=h.status;r.headers=new Headers(h.headers);r.first=performance.now()-begin;}
+        else if(f.type===T.DATA){r.bytes+=f.payload.length;if(r.bytes>2*1024*1024){self.close();throw diagError('Diagnostic download exceeded 2 MiB.');}r.chunks.push(f.payload);}
+        else if(f.type===T.DONE||f.type===T.ERR){r.done=true;r.error=f.type===T.ERR;r.elapsed=performance.now()-begin;order.push(r.id);remaining--;}
+      }
+    })();
+    var posting=parallel?Promise.all(batches.map(function(b){return self.post(b);})):this.post(join(batches));
+    await Promise.all([reading,posting]);
+    var results=Array.from(map.values()).map(function(r){r.body=join(r.chunks);delete r.chunks;return r;});
+    return {items:results,order:order,elapsed:performance.now()-begin};
+  };
+  DiagnosticChannel.prototype.ws=async function(url,real){
+    var id=this.nextId++,t=performance.now(),self=this;
+    await this.post(frame(T.WS_OPEN,id,enc.encode(JSON.stringify({url:url,protocols:[],headers:{}}))));
+    var opened=await this.wait(function(f){return f.id===id&&(f.type===T.WS_OPENED||f.type===T.ERR||f.type===T.WS_CLOSE);},10000);
+    diagCheck(opened.type===T.WS_OPENED,'Upstream WebSocket could not open.');
+    var handshake=performance.now()-t, samples=[];
+    try{
+      for(var i=0;i<(real?3:4);i++){
+        var payload=real?enc.encode('echo'):(i%2===0?enc.encode('Octet ✓ '+i):diagBytes(2048)),kind=real||i%2===0?1:2;
+        var start=performance.now();
+        await this.post(frame(T.WS_MSG,id,join([new Uint8Array([kind]),payload])));
+        var msg=await this.wait(function(f){return f.id===id&&(f.type===T.WS_MSG||f.type===T.ERR||f.type===T.WS_CLOSE);},6000);
+        diagCheck(msg.type===T.WS_MSG&&msg.payload[0]===kind&&diagEqual(msg.payload.slice(1),payload),'WebSocket message was missing or changed.');
+        samples.push(performance.now()-start);
+      }
+      await this.post(frame(T.WS_CLOSE,id,new Uint8Array([3,232])));
+      var close=await this.wait(function(f){return f.id===id&&f.type===T.WS_CLOSE;},6000);
+      return 'Handshake ' + diagTime(handshake) + ' · ' + diagStats(samples) + ' · close received';
+    }catch(e){try{await self.post(frame(T.WS_CLOSE,id,new Uint8Array([3,232])));}catch(x){}throw e;}
+  };
+  async function diagSandbox(signal) {
+    var box=diagnosticElement('iframe'),nonce=Array.from(crypto.getRandomValues(new Uint8Array(8))).join('-');
+    box.setAttribute('sandbox','allow-scripts');
+    box.setAttribute('aria-hidden','true');box.setAttribute('tabindex','-1');
+    box.style.cssText='position:absolute;width:160px;height:80px;opacity:0.01;pointer-events:none;left:0;top:0;';
+    return new Promise(function(resolve,reject){
+      var timer,done=false;
+      function finish(ok){if(done)return;done=true;clearTimeout(timer);signal.removeEventListener('abort',cancel);window.removeEventListener('message',message);box.remove();ok?resolve():reject(diagError('Isolated script or scroll test did not complete.'));}
+      function cancel(){finish(false);}
+      function message(e){if(e.source===box.contentWindow&&e.data&&e.data.octetDiagnostic===nonce)finish(e.data.ok===true);}
+      window.addEventListener('message',message);signal.addEventListener('abort',cancel,{once:true});
+      timer=setTimeout(cancel,3500);
+      box.srcdoc='<!doctype html><body style="margin:0"><div id="probe" style="height:50px;overflow:auto"><div style="height:500px">Octet</div></div><script>addEventListener("load",function(){var attempts=0;function probe(){var p=document.getElementById("probe");p.scrollTop=42;var ok=p.scrollHeight>p.clientHeight&&p.scrollTop>0;if(!ok&&++attempts<10){setTimeout(probe,50);return;}parent.postMessage({octetDiagnostic:'+JSON.stringify(nonce)+',ok:ok},"*");}setTimeout(probe,50);});<\/'+'script>';
+      $('diagPage').appendChild(box);
+    });
+  }
+  async function diagStreaming(signal){
+    if(!STREAM_UP)return {state:'skip',detail:'Streaming request bodies are not available on this browser or connection. Batched POSTs remain supported.'};
+    var channel=new DiagnosticChannel(signal),ctrl,closed=false,upload,failed=false;
+    var limit=setTimeout(function(){channel.close();},18000);
+    try{
+      await channel.open();
+      var stream=new ReadableStream({start:function(c){ctrl=c;}});
+      upload=fetch(SERVER+'/up'+channel.qs,{method:'POST',headers:{'content-type':'application/octet-stream'},body:stream,duplex:'half',signal:channel.ac.signal}).then(function(r){diagStatus(r);if(!closed)throw diagError('Upload ended before the body was closed.');return true;}).catch(function(){failed=true;channel.close();return false;});
+      var samples=[];
+      for(var i=0;i<2;i++){
+        var start=performance.now(),timer;
+        ctrl.enqueue(frame(T.PING,0xFFFFFFFF));
+        var pending=channel.wait(function(f){return f.type===T.PING&&f.id===0xFFFFFFFF;},10000);
+        var early;
+        try{early=await Promise.race([pending.then(function(){return true;}),new Promise(function(r){timer=setTimeout(function(){r(false);},5000);})]);}
+        finally{clearTimeout(timer);}
+        if(!early){
+          closed=true;ctrl.close();await pending;await upload;
+          if(failed)throw diagError('Streaming upload was rejected.');
+          return {state:'warn',detail:'Reply arrived only after the POST closed. The connection buffers uploads; normal batched mode is required.'};
+        }
+        samples.push(performance.now()-start);
+      }
+      closed=true;ctrl.close();await upload;
+      diagCheck(!failed,'Streaming upload was rejected.');
+      return {state:'pass',detail:'Two acknowledgements while one POST remained open · '+diagStats(samples)};
+    }catch(e){if(signal.aborted)throw e;return {state:'warn',detail:'Continuous streaming not confirmed. Batched mode remains available. '+diagErrorText(e)};}
+    finally{clearTimeout(limit);if(ctrl&&!closed)try{ctrl.close();}catch(e){}channel.close();}
+  }
+
+  function setupDiagnosticRows(){
+    var list=$('diagResults'),group='';
+    list.textContent='';
+    diagnosticTests.forEach(function(test){
+      if(test[2]!==group){group=test[2];list.appendChild(diagnosticElement('h3','diagGroup',group));}
+      var row=diagnosticElement('div','diagRow');
+      row.id='diag-row-'+test[0];row.setAttribute('data-state','pending');
+      var content=diagnosticElement('div','diagRowText');
+      content.appendChild(diagnosticElement('strong','',test[1]));
+      var detail=diagnosticElement('div','diagDetail','Waiting to run');detail.id='diag-detail-'+test[0];content.appendChild(detail);
+      row.appendChild(content);
+      var badge=diagnosticElement('span','diagBadge','Pending');badge.id='diag-badge-'+test[0];row.appendChild(badge);
+      list.appendChild(row);
+    });
+  }
+  function setDiagnosticRow(id,state,detail){
+    $('diag-row-'+id).setAttribute('data-state',state);
+    $('diag-detail-'+id).textContent=detail;
+    $('diag-badge-'+id).textContent={pending:'Pending',running:'Running',pass:'Passed',warn:'Warning',fail:'Failed',skip:'Skipped'}[state];
+  }
+  function diagSummarize(start,done){
+    var states=diagnosticTests.map(function(t){return $('diag-row-'+t[0]).getAttribute('data-state');});
+    function count(s){return states.filter(function(v){return v===s;}).length;}
+    $('diagPass').textContent=count('pass');$('diagWarn').textContent=count('warn');$('diagFail').textContent=count('fail');$('diagSkip').textContent=count('skip');
+    var complete=states.length-count('pending')-count('running');
+    $('diagProgress').value=complete;
+    $('diagProgress').max=states.length;
+    $('diagProgressText').textContent=complete+' of '+states.length+' checks · '+(start?((performance.now()-start)/1000).toFixed(1)+' s':'Ready');
+    if(done)$('diagHeadline').textContent=count('fail')?'Completed with issues':count('warn')?'Completed with warnings':count('pass')?'Diagnostics completed':'Diagnostics stopped';
+    diagnosticsReport='Octet diagnostics\n'+$('diagHeadline').textContent+'\n'+$('diagProgressText').textContent+'\n'+$('diagEnvironment').textContent+'\n\n'+diagnosticTests.map(function(t){return t[1]+': '+$('diag-badge-'+t[0]).textContent+' — '+$('diag-detail-'+t[0]).textContent;}).join('\n');
+  }
+  async function runDiagnostics(){
+    if(diagnosticsRun)return;
+    var ac=new AbortController(),start=performance.now(),channel=null,fixtures=false,meta=null,ticker,overall;
+    diagnosticsRun=ac;setupDiagnosticRows();$('diagHeadline').textContent='Running diagnostics…';
+    $('diagRun').disabled=true;$('diagCancel').disabled=false;$('diagCopy').disabled=true;
+    $('diagCopyStatus').textContent='';
+    var includeInternet=$('diagInternet').checked;
+    $('diagInternet').disabled=true;
+    $('diagEnvironment').textContent='Relay: '+SERVER+' · '+(SAME_ORIGIN?'Same-origin client':'Cross-origin client')+' · '+(window.isSecureContext?'Secure browser context':'Non-secure browser context');
+    ticker=setInterval(function(){diagSummarize(start,false);},250);
+    overall=setTimeout(function(){ac.abort();},120000);
+    async function step(id,fn,skip){
+      if(ac.signal.aborted||skip){setDiagnosticRow(id,'skip',ac.signal.aborted?'Test cancelled.':skip);diagSummarize(start,false);return;}
+      setDiagnosticRow(id,'running','Checking…');diagSummarize(start,false);
+      var t=performance.now();
+      try{
+        var result=await fn();
+        if(ac.signal.aborted)setDiagnosticRow(id,'skip','Test cancelled.');
+        else if(typeof result==='object')setDiagnosticRow(id,result.state,result.detail);
+        else setDiagnosticRow(id,'pass',result+' · test '+diagTime(performance.now()-t));
+      }catch(e){setDiagnosticRow(id,ac.signal.aborted?'skip':'fail',ac.signal.aborted?'Test cancelled.':diagErrorText(e)+' · elapsed '+diagTime(performance.now()-t));}
+      diagSummarize(start,false);
+    }
+    function needChannel(){return !channel||channel.ac.signal.aborted?'No usable diagnostic download channel.':null;}
+    function needFixture(){return needChannel()||(!fixtures?'Relay does not support local fixtures yet. Update the server to enable this check.':null);}
+    var fixture='https://octet-diagnostics.invalid';
+    try{
+      await step('browser',async function(){
+        var checks=[['Fetch',typeof fetch==='function'],['ReadableStream',typeof ReadableStream==='function'],['AbortController',typeof AbortController==='function'],['TextEncoder/Decoder',typeof TextEncoder==='function'&&typeof TextDecoder==='function'],['Secure random',typeof crypto!=='undefined'&&typeof crypto.getRandomValues==='function'],['DOMParser',typeof DOMParser==='function']];
+        var missing=checks.filter(function(c){return !c[1];}).map(function(c){return c[0];});
+        diagCheck(!missing.length,'Missing browser support: '+missing.join(', '));
+        return 'All '+checks.length+' core APIs available · compression: '+(typeof DecompressionStream==='function'?'available':'unavailable')+' · request streaming: '+(STREAM_UP?'candidate':'unavailable');
+      });
+      await step('codec',async function(){
+        var data=enc.encode('Octet ✓'),f=frame(T.DATA,0x12345678,data),header=new DataView(f.buffer);
+        diagCheck(f[0]===T.DATA&&header.getUint32(1)===0x12345678&&header.getUint32(5)===data.length&&diagEqual(f.slice(9),data)&&join([f,f]).length===f.length*2,'Frame encoding or binary joining failed.');
+        return 'Type, stream ID, length, UTF-8 payload and byte concatenation match.';
+      });
+      await step('sandbox',async function(){await diagSandbox(ac.signal);return 'Sandboxed iframe ran a script, checked scrollable content and returned a message.';});
+      await step('health',async function(){
+        var t=performance.now(),r=await diagFetch(SERVER+'/healthz',{},ac.signal,6000);diagStatus(r);var body=r.diagText;diagCheck(body.trim()==='ok','Health endpoint returned an unexpected response.');return 'HTTP '+r.status+' · relay responded in '+diagTime(performance.now()-t);
+      });
+      await step('protocol',async function(){
+        var url=SERVER+'/transport-check?check='+Date.now(),t=performance.now(),r=await diagFetch(url,{},ac.signal,8000);diagStatus(r);meta=JSON.parse(r.diagText);
+        fixtures=meta.diagnosticsVersion===1;
+        var entry=performance.getEntriesByName(url).slice(-1)[0],hop=entry&&entry.nextHopProtocol;
+        var text='Browser → edge: '+diagProtocol(hop)+' · Edge → relay: HTTP/'+(meta.relayHttpVersion||'unknown')+' · '+(fixtures?'Local fixtures supported':'Local fixtures not supported')+' · '+diagTime(performance.now()-t);
+        $('diagEnvironment').textContent+=' · '+diagProtocol(hop)+' / relay HTTP/'+(meta.relayHttpVersion||'unknown');
+        return text;
+      });
+      await step('down',async function(){channel=new DiagnosticChannel(ac.signal);var r;try{r=await channel.open();}catch(e){channel.close();throw e;}diagCheck(/application\/octet-stream/i.test(r.mime),'Unexpected download content type.');return 'Headers '+diagTime(r.headers)+' · first heartbeat '+diagTime(r.first)+' · binary response stream';});
+      await step('ping',async function(){
+        var values=[];
+        try{for(var i=0;i<8;i++)values.push(await channel.ping());}
+        catch(e){throw diagError(values.length+'/8 replies received. '+diagErrorText(e));}
+        return diagStats(values);
+      },needChannel());
+      await step('text',async function(){
+        var r=(await channel.requests([{url:fixture+'/text'}])).items[0];diagCheck(!r.error&&r.status===200&&dec.decode(r.body)==='Octet diagnostics — ✓ binary-safe'&&/text\/plain/.test(r.headers.get('content-type')||''),'Text, status or response headers did not match.');
+        return 'HTTP 200 · '+r.bytes+' bytes · exact Unicode body · response headers '+diagTime(r.first);
+      },needFixture());
+      await step('echo',async function(){
+        var data=diagBytes(32768),r=(await channel.requests([{url:fixture+'/echo',method:'POST',body:data}])).items[0];
+        diagCheck(!r.error&&r.status===200&&diagEqual(r.body,data),'Uploaded and returned binary data differ.');
+        return '32 KiB uploaded in multiple BODY frames and echoed back byte-for-byte.';
+      },needFixture());
+      await step('binary',async function(){
+        var r=(await channel.requests([{url:fixture+'/binary'}])).items[0];diagCheck(!r.error&&r.status===200&&diagEqual(r.body,diagBytes(262144)),'Downloaded binary payload differs.');
+        return '256 KiB verified across multiple DATA frames · '+diagTime(r.elapsed)+' · '+(r.bytes*8/Math.max(1,r.elapsed)/1000).toFixed(1)+' Mb/s effective';
+      },needFixture());
+      await step('gzip',async function(){
+        var r=(await channel.requests([{url:fixture+'/gzip',headers:{'accept-encoding':'gzip'}}])).items[0];diagCheck(!r.error&&r.status===200&&r.headers.get('content-encoding')==='gzip','Compressed response metadata did not match.');
+        var unpacked=await inflate(r.body,'gzip');diagCheck(diagEqual(unpacked,diagBytes(262144)),'Decompressed bytes did not match.');
+        return r.bytes+' compressed bytes → 262144 verified bytes · '+Math.round((1-r.bytes/262144)*100)+'% smaller';
+      },needFixture()||(typeof DecompressionStream!=='function'?'Browser does not support decompression streams.':null));
+      await step('multi',async function(){
+        var specs=[1,2,3,4].map(function(n){return {url:fixture+'/delay/'+n};}),r=await channel.requests(specs,true);
+        diagCheck(r.items.every(function(x,i){return !x.error&&x.status===200&&dec.decode(x.body)==='fixture-'+(i+1);}), 'Responses did not map to the correct request IDs.');
+        return '4 independent POSTs · 4/4 correct responses · '+diagTime(r.elapsed)+' total · completion order '+r.order.map(function(id){return r.items.findIndex(function(x){return x.id===id;})+1;}).join(', ');
+      },needFixture());
+      await step('http',async function(){
+        var r=(await channel.requests([{url:fixture+'/text',method:'HEAD'},{url:fixture+'/redirect'},{url:fixture+'/missing'}])).items;
+        diagCheck(r[0].status===200&&r[0].bytes===0&&r[1].status===302&&r[1].headers.get('location')==='/text'&&r[2].status===404&&r.every(function(x){return !x.error;}),'HEAD, 302 or 404 response did not match.');
+        return 'HEAD 200 without body · redirect 302 with Location · expected 404 preserved';
+      },needFixture());
+      await step('ws',async function(){return 'Local echo, text and binary · '+await channel.ws('wss://octet-diagnostics.invalid/echo',false);},needFixture());
+      await step('external',async function(){
+        var r=(await channel.requests([{url:'https://somestuffserver.koyeb.app/api/octet/healthz'}])).items[0];diagCheck(!r.error&&r.status===200&&dec.decode(r.body).trim()==='ok','Public HTTPS request did not return the expected health response.');
+        return 'Public project health endpoint · HTTP '+r.status+' · '+r.bytes+' bytes · first response '+diagTime(r.first)+' · complete '+diagTime(r.elapsed);
+      },!includeInternet?'Internet checks disabled.':needChannel());
+      await step('realws',async function(){
+        // This fixed public echo endpoint is owned by the same project. No
+        // browsing data or authentication details are sent to it.
+        return 'Project echo endpoint · '+await channel.ws('wss://somestuffserver.koyeb.app/wsstest',true);
+      },!includeInternet?'Internet checks disabled.':needChannel());
+      if(channel){channel.close();channel=null;}
+      await step('stream',async function(){return diagStreaming(ac.signal);});
+    }finally{
+      if(channel)channel.close();
+      clearTimeout(overall);clearInterval(ticker);diagnosticTests.forEach(function(t){if(/pending|running/.test($('diag-row-'+t[0]).getAttribute('data-state')))setDiagnosticRow(t[0],'skip','Test did not run.');});
+      diagSummarize(start,true);if(ac.signal.aborted)$('diagHeadline').textContent='Diagnostics stopped';
+      diagSummarize(start,false);diagnosticsRun=null;$('diagRun').disabled=false;$('diagCancel').disabled=true;$('diagCopy').disabled=false;$('diagInternet').disabled=false;
+    }
+  }
+  function openDiagnostics(){
+    if(needConfirm&&!tunnel)return;
+    $('settings').className='';$('diagPage').className='open';$('diagPage').setAttribute('aria-hidden','false');
+    ['topbar','stage','statusBar','notice','progress'].forEach(function(id){$(id).setAttribute('inert','');});
+    $('diagBody').scrollTop=0;$('diagClose').focus();
+    if(!diagnosticsRun)runDiagnostics();
+  }
+  function closeDiagnostics(){
+    if(diagnosticsRun)diagnosticsRun.abort();
+    $('diagPage').className='';$('diagPage').setAttribute('aria-hidden','true');
+    ['topbar','stage','statusBar','notice','progress'].forEach(function(id){$(id).removeAttribute('inert');});
+    $('settingsBtn').focus();
+  }
+  $('openDiagnostics').addEventListener('click',openDiagnostics);
+  $('diagRun').addEventListener('click',runDiagnostics);
+  $('diagCancel').addEventListener('click',function(){if(diagnosticsRun)diagnosticsRun.abort();});
+  $('diagClose').addEventListener('click',closeDiagnostics);
+  $('diagPage').addEventListener('keydown',function(e){if(e.key==='Escape')closeDiagnostics();});
+  $('diagCopy').addEventListener('click',async function(){
+    try{await navigator.clipboard.writeText(diagnosticsReport);$('diagCopyStatus').textContent='Report copied.';}
+    catch(e){$('diagCopyStatus').textContent='Clipboard unavailable. You can select the results on this page.';}
   });
 
 
@@ -2143,12 +2497,6 @@
     $('hudText').textContent = label;
     $('hudDot').className = 'dot ' + cls;
     $('hud').className = ($('hud').className.indexOf('open') >= 0 ? 'open ' : '') + (busy || cls === 'warn' ? '' : 'idle');
-    if (t) {
-      var samples = t.orderedTimes.slice().sort(function (a,b) { return a-b; });
-      $('orderMetrics').textContent = (t.orderedChecking ? 'Checking ordered support' : t.orderedEnabled ? 'Parallel ordered (experimental)' : ORDERED_EXPERIMENT ? 'Serial ordered (relay does not support experiment)' : 'Serial ordered') +
-        (t.orderedBroken ? ' · Failed; reload' : ' · ' + t.orderedSent + ' frames / ' + t.orderedPosts + ' POSTs' +
-         (samples.length ? ' · Queue median ' + Math.round(samples[Math.floor(samples.length/2)]) + ' ms · p90 ' + Math.round(samples[Math.ceil(samples.length*.9)-1]) + ' ms' : ''));
-    }
     if (t) $('infoMode').textContent = t.streamReady ? 'one streaming POST' : t.streamProbing ? 'batched POSTs (testing streaming)' : 'batched POSTs';
     if ($('hud').className.indexOf('open') < 0) return;
     var rows = [], i, list = t ? t.waitq.concat(t.lowq).slice(0, 40).map(function (w) { return ['wait', w.url]; }) : [];
