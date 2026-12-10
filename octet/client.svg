@@ -640,24 +640,113 @@
       }).catch(function () { return ''; });
       return cache[url];
     }
+    // Parse complete CSS import statements, not fragments split on semicolons.
+    // Quoted URLs (including font-weight lists), escapes, nested functions and
+    // comments must not terminate an @import or swallow the following rules.
+    function scanCssImports(text) {
+      var out = [], n = text.length, braces = 0, parens = 0;
+      function stringEnd(i) {
+        var quote = text[i++];
+        while (i < n) {
+          if (text[i] === '\\') i += 2;
+          else if (text[i++] === quote) break;
+        }
+        return i;
+      }
+      function commentEnd(i) {
+        var end = text.indexOf('*/', i + 2);
+        return end < 0 ? n : end + 2;
+      }
+      for (var i = 0; i < n;) {
+        var c = text[i];
+        if (c === '"' || c === "'") { i = stringEnd(i); continue; }
+        if (c === '/' && text[i+1] === '*') { i = commentEnd(i); continue; }
+        if (c === '\\') { i += 2; continue; }
+        if (c === '(') parens++;
+        else if (c === ')') parens = Math.max(0, parens - 1);
+        else if (!parens && c === '{') braces++;
+        else if (!parens && c === '}') braces = Math.max(0, braces - 1);
+        if (!braces && !parens && c === '@' && /^@import(?![\w-])/i.test(text.slice(i, i+9))) {
+          var j = i + 7, depth = 0;
+          for (; j < n;) {
+            var d = text[j];
+            if (d === '"' || d === "'") { j = stringEnd(j); continue; }
+            if (d === '/' && text[j+1] === '*') { j = commentEnd(j); continue; }
+            if (d === '\\') { j += 2; continue; }
+            if (d === '(') depth++;
+            else if (d === ')') depth--;
+            else if (depth === 0 && (d === ';' || d === '{' || d === '}')) break;
+            j++;
+          }
+          if (j < n && text[j] === ';' && depth === 0) {
+            var stmt = text.slice(i + 7, j).replace(/^(?:\s|\/\*[\s\S]*?\*\/)+/, '');
+            var m = /^(?:url\(\s*(?:"((?:\\[\s\S]|[^"\\])*)"|'((?:\\[\s\S]|[^'\\])*)'|((?:\\[\s\S]|[^\\\s"'()])+))\s*\)|"((?:\\[\s\S]|[^"\\])*)"|'((?:\\[\s\S]|[^'\\])*)')/i.exec(stmt);
+            if (m) {
+              var raw = m.slice(1).find(function (v) { return v !== undefined; });
+              var url = raw.replace(/\\(?:([0-9a-f]{1,6})(?:\r\n|[\t\r\n\f ])?|([\r\n\f])|([\s\S]))/gi, function (_, hex, newline, escaped) {
+                if (hex) { var cp = parseInt(hex, 16); return String.fromCodePoint(cp && cp <= 0x10ffff && !(cp >= 0xd800 && cp <= 0xdfff) ? cp : 0xfffd); }
+                return newline ? '' : escaped;
+              });
+              out.push({ start: i, end: j+1, url: url, qualifiers: stmt.slice(m[0].length).trim(), rep: '' });
+              i = j+1; continue;
+            }
+          }
+        }
+        i++;
+      }
+      return out;
+    }
+    function wrapCssImport(inner, qualifiers) {
+      var rest = qualifiers.trim(), layer = null, supports = null;
+      function skipComments() { rest = rest.replace(/^(?:\s|\/\*[\s\S]*?\*\/)+/, ''); }
+      function takeFunction(name) {
+        var m = new RegExp('^' + name + '\\(', 'i').exec(rest);
+        if (!m) return null;
+        var depth = 1, quote = '', i = m[0].length;
+        for (; i < rest.length; i++) {
+          var c = rest[i];
+          if (c === '\\') { i++; continue; }
+          if (quote) { if (c === quote) quote = ''; continue; }
+          if (c === '"' || c === "'") { quote = c; continue; }
+          if (c === '(') depth++;
+          else if (c === ')' && --depth === 0) {
+            var args = rest.slice(m[0].length, i);
+            rest = rest.slice(i+1); skipComments(); return args;
+          }
+        }
+        return null;
+      }
+      skipComments();
+      if (/^layer\(/i.test(rest)) layer = takeFunction('layer');
+      else if (/^layer(?![\w-])/i.test(rest)) { layer = ''; rest = rest.slice(5); skipComments(); }
+      if (/^supports\(/i.test(rest)) supports = takeFunction('supports');
+      // An imported CSS file is already decoded; @charset may only occur at
+      // the beginning of a standalone stylesheet.
+      inner = inner.replace(/^\s*@charset\s+["'][^"']*["']\s*;/i, '');
+      if (rest) inner = '@media ' + rest + '{' + inner + '}';
+      if (supports !== null) inner = '@supports (' + supports + '){' + inner + '}';
+      if (layer !== null) inner = '@layer' + (layer ? ' ' + layer : '') + '{' + inner + '}';
+      return inner;
+    }
     // lazy: images and fonts are left as placeholders so the page can show first; cssFinish fills them in
     async function css(text, base, depth, lazy) {
       depth = depth || 0;
-      var m, jobs = [], imports = [];
-      var impRe = /@import\s+(?:url\(\s*)?(['"]?)([^'")\s;]+)\1\s*\)?\s*([^;]*);/g;
-      while ((m = impRe.exec(text))) imports.push({ full: m[0], url: m[2], media: m[3].trim() });
+      var m, jobs = [], imports = scanCssImports(text);
       if (depth < 3) {
         imports.forEach(function (im) {
           var abs; try { abs = new URL(im.url, base).href; } catch (e) { return; }
           jobs.push(get(abs, 'style').then(async function (r) {
             if (r.status >= 400) return;
-            var inner = await css(dec.decode(r.body), abs, depth + 1, lazy);
-            im.rep = im.media ? '@media ' + im.media + '{' + inner + '}' : inner;
+            var inner = await css(dec.decode(r.body), r.url || abs, depth + 1, lazy);
+            im.rep = wrapCssImport(inner, im.qualifiers);
           }).catch(function () {}));
         });
       }
       await Promise.all(jobs);
-      imports.forEach(function (im) { text = text.split(im.full).join(im.rep || ''); });
+      // Replace from the end so multiple identical imports keep their order.
+      for (var ix = imports.length - 1; ix >= 0; ix--) {
+        var im = imports[ix]; text = text.slice(0, im.start) + im.rep + text.slice(im.end);
+      }
       if (lazy) {
         return text.replace(/@font-face\s*\{/g, '@relay-font{').replace(/url\(\s*(['"]?)([^)'"]+)\1\s*\)/g, function (m0, q, raw) {
           if (/^(data:|#|about:)/i.test(raw)) return m0;
