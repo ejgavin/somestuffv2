@@ -175,7 +175,10 @@ async function fetchGameHtml(game,timeoutMs=7000){
   if(String(game.id)==='696')html=html.replace(/https:\/\/(?:cdn\.jsdelivr\.net|raw\.esm\.sh)\/gh\/bubblfan\/emu@master\//g,'https://cdn.emulatorjs.org/stable/data/').replace(/https:\/\/(?:cdn\.jsdelivr\.net|raw\.esm\.sh)\/gh\/freebuisness\/assets@[^/]+\/game-recovery\/rom-696\.zip/g,'https://raw.esm.sh/gh/freebuisness/assets@52736d7/game-recovery/rom-696.zip');
   if(String(game.id)==='0'){
     const scriptUrl='https://raw.esm.sh/gh/bubbls/youtube-playables@main/bowmasters/game.js';
-    const code=await requestText(scriptUrl,Math.max(timeoutMs,15000));
+    let code;
+    try{code=await requestText(scriptUrl,Math.max(timeoutMs,15000))}
+    catch(error){console.warn('[Games] Bowmasters bundle fetch failed; using its linked script instead',error);return html}
+
     // Bonus-round HUDs omit the normal combat achievements widget.
     let patched=code.replace(/r = this\.hud\.query\("achievements"\)/g,'r = this.hud.query("achievements") || {totalReward:0,dispose:function(){}}');
     // Campaign bonus rounds return to the campaign rather than the event-only reward window.
