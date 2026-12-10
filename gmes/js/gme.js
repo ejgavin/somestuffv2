@@ -21,9 +21,29 @@ const SUPPLEMENTAL_GAMES=[{
   iframeUrl:'https://sparkly-bunny-a6142a.netlify.app/nexus-svg-cdn-experimental/live.svg',
   port:false,
   featured:true
+},{
+  id:'super-mario-64',name:'Super Mario 64',url:'super-mario-64.html',
+  sourceUrl:'https://raw.esm.sh/gh/Gaming-escape/Gaming-escape.github.io@main/public/assets/games/mario-64/index.html',
+  cover:'https://raw.esm.sh/gh/Gaming-escape/Gaming-escape.github.io@main/public/assets/images/mario64.jpg',
+  port:false,featured:false
+},{
+  id:'monkey-mart',name:'Monkey Mart',url:'monkey-mart.html',
+  sourceUrl:'https://raw.esm.sh/gh/Gaming-escape/Gaming-escape.github.io@main/public/assets/games/monkey-mart/index.html',
+  cover:'https://raw.esm.sh/gh/Gaming-escape/Gaming-escape.github.io@main/public/assets/images/monkeymart.png',
+  port:false,featured:false
+},{
+  id:'subway-surfers',name:'Subway Surfers',url:'subway-surfers.html',
+  sourceUrl:'https://raw.esm.sh/gh/Gaming-escape/Gaming-escape.github.io@main/public/assets/games/subway-surfers/choosegame.html',
+  cover:'https://raw.esm.sh/gh/Gaming-escape/Gaming-escape.github.io@main/public/assets/images/subwaysurfers.png',
+  port:false,featured:false
+},{
+  id:'soccer-skills-world-cup',name:'Soccer Skills World Cup',url:'soccer-skills-world-cup.html',
+  sourceUrl:'https://raw.esm.sh/gh/Gaming-escape/Gaming-escape.github.io@main/public/assets/games/soccer-skills-world-cup/index.html',
+  cover:'https://raw.esm.sh/gh/Gaming-escape/Gaming-escape.github.io@main/public/assets/images/soccerskillsworldcup.png',
+  port:false,featured:false
 }];
 const gameNameKey=value=>String(value||'').trim().toLowerCase().replace(/[^a-z0-9]/g,'');
-const REMOVED_GAME_NAMES=new Set(['subwaysurfers','pinatahunter4','polytrack']);
+const REMOVED_GAME_NAMES=new Set(['pinatahunter4','polytrack']);
 const DEFERRED_GAME_NAMES=new Set(SUPPLEMENTAL_GAMES.map(game=>gameNameKey(game.name)));
 const DIRECT_GAME_FRAMES={'58':'https://1v1lolreloaded.com/index.html','88':'https://html5.gamedistribution.com/383ad09b92c7446b9113cccc29630517/?gd_sdk_referrer_url=https%3A%2F%2Fwww.fireboynwatergirl.com%2F%3Fid%3D2%26p%3Dgame','89':'https://html5.gamedistribution.com/f3a6e1ac0a77412289cbac47658b2b68/?gd_sdk_referrer_url=https%3A%2F%2Fwww.fireboynwatergirl.com%2F%3Fid%3D3%26p%3Dgame','86':'https://www.miniplay.com/embed/draw-climber','93':'https://www.miniplay.com/embed/shot-trigger','168':'https://www.miniplay.com/embed/blocky-snakes','266':'https://www.speedstars-online.com/play/speed-stars/','313':'https://play.gamepix.com/minesweeper-mania/embed?sid=20015'};
 const FNF_BLOB_DOCUMENT_IDS=new Set(['487','498','608','619','633','639','657','863']);
@@ -61,6 +81,9 @@ const VERIFIED_MAIN_BRANCH_SOURCES={
 };
 function canonicalGameSourceUrl(game,url){
   if(!game)return url;
+  var id=String(game.id);
+  if(id==='97')return 'https://raw.esm.sh/gh/Gaming-escape/Gaming-escape.github.io@main/public/assets/games/motox3m2/index.html';
+  if(id==='119')return 'https://raw.esm.sh/gh/Gaming-escape/Gaming-escape.github.io@main/public/assets/games/snow-rider-3d/index.html';
   var verifiedMainSource=VERIFIED_MAIN_BRANCH_SOURCES[String(game.id)];
   if(verifiedMainSource)return verifiedMainSource;
   var vexMirror=VERIFIED_VEX_MIRRORS[String(game.id)];
@@ -103,13 +126,15 @@ async function fetchGameHtml(game,timeoutMs=7000){
   source.searchParams.set('t',Date.now());
   let html=await requestText(source.href,timeoutMs);
   if(String(game.id)==='854'){
-    const start=html.indexOf('        function fetchAllParts(baseUrl) {');
-    const end=html.indexOf('        function isDataUrl(url)',start);
+    const loaderStart=html.match(/(?:async\s+)?function\s+fetchAllParts\s*\(\s*baseUrl\s*\)\s*\{/);
+    const start=loaderStart?loaderStart.index:-1;
+    const endMatch=start>=0?html.slice(start).match(/\n\s*(?:async\s+)?function\s+isDataUrl\s*\(\s*url\s*\)/):null;
+    const end=endMatch?start+endMatch.index:-1;
     if(start<0||end<0)throw new Error('Ravenfield loader format changed');
     const loader=`        async function fetchAllParts(baseUrl,onProgress) {
-          var count=partCountFor(baseUrl),size=8388608,last=baseUrl.indexOf(DATA_MARKER)!==-1?7233274:3990549;
+          var count=partCountFor(baseUrl),size=8388608,expectedTotal=count*size,parts=[],next=0,loaded=0;
           if(!count)throw new Error('Unknown Ravenfield file');
-          var total=(count-1)*size+last,out=new Uint8Array(total),next=0,loaded=0;
+          parts.length=count;
           async function worker(){
             while(next<count){
               var index=next++,url=new URL(baseUrl+'.part.'+String(index).padStart(3,'0'),document.baseURI).href,bytes;
@@ -118,31 +143,36 @@ async function fetchGameHtml(game,timeoutMs=7000){
                   var response=await fetch(url);
                   if(!response.ok)throw new Error('Game file request failed ('+response.status+')');
                   bytes=new Uint8Array(await response.arrayBuffer());
-                  if(bytes.length!==(index===count-1?last:size))throw new Error('Incomplete game file part '+index);
+                  if(index<count-1&&bytes.length!==size)throw new Error('Incomplete Ravenfield file part '+index);
+                  if(index===count-1&&!bytes.length)throw new Error('Empty Ravenfield final file part');
                   break;
                 }catch(error){if(attempt===2)throw error;await new Promise(function(resolve){setTimeout(resolve,500*(attempt+1))})}
               }
-              out.set(bytes,index*size);loaded+=bytes.length;bytes=null;
-              if(onProgress)onProgress(loaded,total);
+              parts[index]=bytes;loaded+=bytes.length;
+              if(onProgress)onProgress(loaded,expectedTotal);
               if(baseUrl.indexOf(DATA_MARKER)!==-1){
                 var status=document.getElementById('ravenfield-download-status');
                 if(!status){status=document.createElement('div');status.id='ravenfield-download-status';status.style.cssText='position:fixed;bottom:18px;left:0;right:0;text-align:center;color:#eee;font:14px system-ui;z-index:5';document.body.appendChild(status)}
-                status.textContent='Downloading game: '+Math.round(loaded/1048576)+' / '+Math.round(total/1048576)+' MB';
+                status.textContent='Downloading game: '+Math.round(loaded/1048576)+' / '+Math.round(expectedTotal/1048576)+' MB';
               }
             }
           }
           await Promise.all(Array.from({length:4},worker));
+          var total=parts.reduce(function(sum,part){return sum+part.byteLength},0),out=new Uint8Array(total),offset=0;
+          parts.forEach(function(part){out.set(part,offset);offset+=part.byteLength});
+          if(onProgress)onProgress(total,total);
+          if(baseUrl.indexOf(DATA_MARKER)!==-1){var finalStatus=document.getElementById('ravenfield-download-status');if(finalStatus)finalStatus.textContent='Downloading game: '+Math.round(total/1048576)+' / '+Math.round(total/1048576)+' MB'}
           return out.buffer;
         }
 
 `;
     html=html.slice(0,start)+loader+html.slice(end);
-    html=html.replace('fetchAllParts(xhr.__url).then', 'fetchAllParts(xhr.__url,function(loaded,total){fire("progress",{type:"progress",target:xhr,currentTarget:xhr,lengthComputable:true,loaded:loaded,total:total})}).then');
+    html=html.replace(/fetchAllParts\(\s*xhr\.__url\s*\)\s*\.then/, 'fetchAllParts(xhr.__url,function(loaded,total){fire("progress",{type:"progress",target:xhr,currentTarget:xhr,lengthComputable:true,loaded:loaded,total:total})}).then');
     html=html.replace('loadingBar.style.display = "none";', 'loadingBar.style.display = "none";var downloadStatus=document.getElementById("ravenfield-download-status");if(downloadStatus)downloadStatus.remove();');
     html=html.replace(/window\.addEventListener\("load", function \(\) \{\s*alert\("port is laggy especially on larger maps and bugs are to be expected"\);\s*\}\);/,'');
     html=html.replace('alert(message);','unityShowBanner(String(message),"error");');
   }
-  if(String(game.id)==='696')html=html.replace(/https:\/\/(?:cdn\.jsdelivr\.net|raw\.esm\.sh)\/gh\/bubblfan\/emu@master\//g,'https://cdn.emulatorjs.org/stable/data/').replace(/https:\/\/(?:cdn\.jsdelivr\.net|raw\.esm\.sh)\/gh\/freebuisness\/assets@[^/]+\/game-recovery\/rom-696\.zip/g,'https://ghproxy.net/https://raw.githubusercontent.com/freebuisness/assets/52736d7/game-recovery/rom-696.zip');
+  if(String(game.id)==='696')html=html.replace(/https:\/\/(?:cdn\.jsdelivr\.net|raw\.esm\.sh)\/gh\/bubblfan\/emu@master\//g,'https://cdn.emulatorjs.org/stable/data/').replace(/https:\/\/(?:cdn\.jsdelivr\.net|raw\.esm\.sh)\/gh\/freebuisness\/assets@[^/]+\/game-recovery\/rom-696\.zip/g,'https://raw.esm.sh/gh/freebuisness/assets@52736d7/game-recovery/rom-696.zip');
   if(String(game.id)==='0'){
     const scriptUrl='https://raw.esm.sh/gh/bubbls/youtube-playables@main/bowmasters/game.js';
     const code=await requestText(scriptUrl,Math.max(timeoutMs,15000));
@@ -350,7 +380,7 @@ function gameCompatibilityHtml(html,sourceUrl,game){
   if(String(sourceUrl||'').indexOf('/genizy/web-port@main/bendy/index.html')!==-1&&/window\.dataUrll\s*=\s*dataUrl/.test(html)){
     html=html.replace(/(["'])dataUrl\1\s*:\s*(["'])BATIM\.data\.unityweb\2/,function(match,quote){return quote+'dataUrl'+quote+': window.dataUrll'});
   }
-  if(gameFile==='5-f.html'&&!/id=["']gmes-ice-dodo-cannon["']/i.test(html)){
+  if((String(game&&game.id)==='5'||gameFile==='5-f.html'||gameFile==='5-fix2.html')&&!/id=["']gmes-ice-dodo-cannon["']/i.test(html)){
     var iceDodoPhysicsFix='<script id="gmes-ice-dodo-cannon" src="https://raw.esm.sh/gh/schteppe/cannon.js@569730f/build/cannon.js"><\/script>';
     html=html.replace(/<head\b[^>]*>/i,function(head){return head+iceDodoPhysicsFix});
   }
@@ -547,8 +577,8 @@ function gameCompatibilityHtml(html,sourceUrl,game){
     html=html.replace(/((?:src|value)\s*=\s*")([^"]*\.swf[^"]*)(")/gi,function(match,prefix,source,suffix){return prefix+ruffleSwfSource+suffix});
     html=html.replace(/((?:src|value)\s*=\s*')([^']*\.swf[^']*)(')/gi,function(match,prefix,source,suffix){return prefix+ruffleSwfSource+suffix});
   }
-  if(gameFile==='5-f.html'){
-    var iceDodoBase='https://raw.esm.sh/gh/bubblfan/ice-dodo@60a66be/',iceDodoMapBase=iceDodoBase+'maps/';
+  if(String(game&&game.id)==='5'||gameFile==='5-f.html'||gameFile==='5-fix2.html'){
+    var iceDodoBase='https://raw.esm.sh/gh/bubblfan/ice-dodo@b950830c255518c930fbc2a0bd3182e7d4cc920c/',iceDodoMapBase=iceDodoBase+'maps/';
     html=html.replace(/(<base\b[^>]*\bhref\s*=\s*)(["'])https:\/\/cdn\.jsdelivr\.net\/gh\/bubblfan\/ice-dodo\/\2/i,'$1$2'+iceDodoBase+'$2');
     html=html.replace(/https:\/\/cdn\.jsdelivr\.net\/gh\/bubblfan\/ice-dodo@[^/]+\//gi,iceDodoBase);
     html=html.replace('https://cdn.jsdelivr.net/gh/bubblfan/ice-dodo/maps/tut1.js',iceDodoMapBase+'tut1.js');
@@ -564,7 +594,7 @@ function gameCompatibilityHtml(html,sourceUrl,game){
       return '<script>('+standalonePokiSdk.toString()+')();</script>';
     }
     if(/poki-sdk(?:-core-v[\d.]+)?\.js/i.test(script)&&/\bsrc\s*=/i.test(script))return '<script>('+standalonePokiSdk.toString()+')();<\/script>';
-    if(gameFile==='5-f.html'&&/\bsrc\s*=\s*["'][^"']*\/js\/(?:ads|news)\.js(?:\?[^"']*)?["']/i.test(script))return '';
+    if((String(game&&game.id)==='5'||gameFile==='5-f.html'||gameFile==='5-fix2.html')&&/\bsrc\s*=\s*["'][^"']*\/js\/(?:ads|news)\.js(?:\?[^"']*)?["']/i.test(script))return '';
     if(script.indexOf('bubbls/youtube-playables@')!==-1&&/\/ytgame\.js/.test(script))return '<script>('+standalonePlayables.toString()+')('+JSON.stringify(gameFile)+');<\/script>';
     if(gameFile==='1-fde.html'&&/\bsrc\s*=\s*["'][^"']*unlockalllevels\.js["']/i.test(script))return '';
     if(script.indexOf('ykJYJgqRQvLQ')!==-1&&script.indexOf('UravPbGESYjDUNqxKcf')!==-1)return '';
@@ -603,28 +633,6 @@ function normalizeGameMetadata(html){
   if(/<head\b[^>]*>/i.test(html))return html.replace(/<head\b[^>]*>/i,function(head){return head+branding});
   if(/<html\b[^>]*>/i.test(html))return html.replace(/<html\b[^>]*>/i,function(root){return root+'<head>'+branding+'</head>'});
   return '<!doctype html><html><head>'+branding+'</head><body>'+html+'</body></html>';
-}
-function rewriteMotoX3mAssetUrls(html){
-  html=String(html);
-  var engine=/https:\/\/raw\.esm\.sh\/gh\/bobydob\/JSEngine@[^/]+\/build\/m3m\/m3m\.min\.js/i;
-  if(!engine.test(html))return html;
-  var root='https://raw.esm.sh/gh/Reider71164/Astral-Games@main/storage/gxmes/motox3m/';
-  var rootTag='<base href="'+root+'">';
-  if(/<base\b[^>]*>/i.test(html))html=html.replace(/<base\b[^>]*>/i,rootTag);
-  else html=html.replace(/<head\b[^>]*>/i,function(head){return head+rootTag});
-  html=html.replace(/https:\/\/raw\.esm\.sh\/gh\/Rabbibo\/moto@[^/]+\/(?:4-winter\/)?assets\/css\/app\.css/gi,root+'assets/css/app.css');
-  html=html.replace(/https:\/\/raw\.esm\.sh\/gh\/Stypical\/lacklack@[^/]+\/motox3m\/assets\/lib\/(nape\.min\.js|jquery-3\.1\.1\.min\.js|easeljs-0\.8\.2\.combined\.js|bluebird\.min\.js)/gi,function(match,asset){return root+'assets/lib/'+asset});
-  var motoPageUrl='https://raw.esm.sh/gh/Reider71164/Astral-Games@main/storage/gxmes/motox3m/index.html';
-  var motoDocumentUrlShim='<script id="gmes-moto-document-url">(function(){if(/^about:/i.test(document.URL)){try{Object.defineProperty(document,"URL",{configurable:true,get:function(){return '+JSON.stringify(motoPageUrl)+'}})}catch(error){}}if(window.HTMLImageElement){var prepare=function(image,value){try{var url=new URL(value,document.baseURI);if(url.origin!==location.origin)image.crossOrigin="anonymous"}catch(error){}};var descriptor=Object.getOwnPropertyDescriptor(HTMLImageElement.prototype,"src");if(descriptor&&descriptor.set)Object.defineProperty(HTMLImageElement.prototype,"src",{configurable:descriptor.configurable,enumerable:descriptor.enumerable,get:descriptor.get,set:function(value){prepare(this,value);return descriptor.set.call(this,value)}});var originalSetAttribute=Element.prototype.setAttribute;Element.prototype.setAttribute=function(name,value){if(this instanceof HTMLImageElement&&String(name).toLowerCase()==="src")prepare(this,value);return originalSetAttribute.call(this,name,value)}}})();<\/script>';
-  var motoSdkShim='<script id="gmes-moto-sdk">('+standalonePokiSdk.toString()+')();<\/script>';
-  var scripts=motoDocumentUrlShim+
-    '<script src="'+root+'assets/lib/phaser.min.js"><\/script>'+
-    '<script src="'+root+'assets/lib/phaser-cachebuster.min.js"><\/script>'+
-    '<script src="'+root+'assets/lib/phaser-super-storage.min.js"><\/script>'+
-    '<script src="'+root+'assets/lib/dragonBones.min.js"><\/script>'+
-    motoSdkShim+
-    '<script src="'+root+'motox3m.min.js"><\/script>';
-  return html.replace(/<script\b(?=[^>]*\bsrc\s*=\s*(["'])https:\/\/raw\.esm\.sh\/gh\/bobydob\/JSEngine@[^/]+\/build\/m3m\/m3m\.min\.js\1)[^>]*>\s*<\/script\s*>/i,scripts);
 }
 function rewriteMotoX3m3CorsShim(html,sourceUrl){
   html=String(html);
@@ -687,7 +695,7 @@ function installDrawHillBlobWorkerFetchShim(baseUrl){
   window.Worker=Wrapped;
 }
 function rewrittenGameHtml(html,sourceUrl,game){
-  html=rewriteMotoX3m3CorsShim(rewriteMotoX3mAssetUrls(normalizeGameMetadata(gameCompatibilityHtml(String(html),sourceUrl,game))),sourceUrl);
+  html=rewriteMotoX3m3CorsShim(normalizeGameMetadata(gameCompatibilityHtml(String(html),sourceUrl,game)),sourceUrl);
   if(String(game&&game.id)==='430')html=html.replace(/<script\b(?=[^>]*\bsrc\s*=\s*([\"'])\/js\/main\.js(?:[?#][^\"']*)?\1)[^>]*>\s*<\/script\s*>/gi,'');
   if(String(game&&game.id)==='347'){var spiderDollStylesheetShim='<script>(function(){var proto=window.CSSStyleSheet&&CSSStyleSheet.prototype;while(proto&&!Object.getOwnPropertyDescriptor(proto,"rules"))proto=Object.getPrototypeOf(proto);var descriptor=proto&&Object.getOwnPropertyDescriptor(proto,"rules");if(!descriptor||typeof descriptor.get!=="function"||!descriptor.configurable)return;try{Object.defineProperty(proto,"rules",{configurable:true,enumerable:descriptor.enumerable,get:function(){try{return descriptor.get.call(this)}catch(error){return[]}},set:descriptor.set?function(value){return descriptor.set.call(this,value)}:undefined})}catch(error){}})();<\/script>';html=html.replace(/<head\b[^>]*>/i,function(head){return head+spiderDollStylesheetShim});html=html.replace('.then(([wasmUrl, dataUrl]) => {','.then(([dataUrl, wasmUrl]) => {');html=html.replace('dataUrl:"Build.data"','dataUrl:dataUrl');html=html.replace('codeUrl:"Build.wasm"','codeUrl:wasmUrl')}
   if(String(game&&game.id)==='117')html=html.replace(/https:\/\/(?:cdn[.]jsdelivr[.]net|raw[.]esm[.]sh)\/gh\/genizy\/cg-rip@latest\/space-waves\//gi,'https://raw.esm.sh/gh/bubblfan/cg-rip@main/space-waves/');
@@ -696,7 +704,7 @@ function rewrittenGameHtml(html,sourceUrl,game){
   if(String(game&&game.id)==='467')html=html.replace(/https:\/\/(?:cdn[.]jsdelivr[.]net|raw[.]esm[.]sh)\/gh\/genizy\/web-port@latest\/baldi-plus\//gi,'https://raw.esm.sh/gh/genizy/web-port@main/baldi-plus/');
   var baseTag=/<base\b[^>]*>/i,baseHref=/<base\b[^>]*\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s">]+))/i;
   var match=html.match(baseHref),declared=match?(match[1]||match[2]||match[3]):'';
-  var baseUrl=new URL('.',sourceUrl).href;
+  var baseUrl=String(game&&game.id)==='0'?'https://raw.esm.sh/gh/bubbls/youtube-playables@main/bowmasters/':String(game&&game.id)==='5'?'https://raw.esm.sh/gh/bubblfan/ice-dodo@b950830c255518c930fbc2a0bd3182e7d4cc920c/':new URL('.',sourceUrl).href;
   if(String(game&&game.id)==='722'){var fused240Hash=String(html).match(/const\s+hash\s*=\s*['"]([0-9a-f]{40})['"]/i);if(fused240Hash)baseUrl='https://raw.esm.sh/gh/shayderrr/portsv4@'+fused240Hash[1]+'/fused240/'}
   if(declared){try{baseUrl=rewriteHostedGameUrl(new URL(declared,baseUrl).href)}catch(e){}}
   if(/\/gh\/bubblfan\/vex@[^/]+\//i.test(baseUrl)){html=html.replace(/<script\b(?=[^>]*\bsrc\s*=\s*(["'])https:\/\/(?:raw\.esm\.sh\/main[.]min[.]js|cdn\.jsdelivr\.net\/npm\/main[.]min[.]js)(?:\?[^"']*)?\1)[^>]*>\s*<\/script\s*>/gi,'');html=html.replace(/<script\b(?=[^>]*\bsrc\s*=\s*(["'])\/main[.]min[.]js(?:\?[^"']*)?\1)[^>]*>\s*<\/script\s*>/gi,'')}
@@ -999,7 +1007,7 @@ async function inspectGame(game,timeoutMs){
       if((hasVisual||hasPageGraphics)&&!blockingErrors.length&&fihStarted&&!signals.loading&&Date.now()-probeStarted>minimumVisualMs)break;
     }
     var levelStarted=false;
-    if(game.url==='5-f.html'){
+    if(String(game.id)==='5'||game.url==='5-f.html'){
       try{
         var levelDoc=frame.contentDocument,firstLevel=levelDoc&&levelDoc.querySelector('#maps .map');
         if(firstLevel){
@@ -1021,7 +1029,7 @@ async function inspectGame(game,timeoutMs){
     else if(playerOnly&&!blockingErrors.length&&!blockingResources.length){status='review';label='Player loaded, but no game screen has appeared yet'}
     else if(visual&&!blockingErrors.length&&!blockingResources.length){
       status='ready';
-      label=game.url==='5-f.html'?'Sample level started':signals.players?'Player loaded (start the game if prompted)':signals.canvas+' canvas'+(signals.canvas===1?'':'es')+' rendered';
+      label=(String(game.id)==='5'||game.url==='5-f.html')?'Sample level started':signals.players?'Player loaded (start the game if prompted)':signals.canvas+' canvas'+(signals.canvas===1?'':'es')+' rendered';
       var optionalCount=signals.errors.length+signals.failedResources.length;
       if(game.id==='490')label='Unity game rendered; headless audio/SDK diagnostics are nonblocking';else if(optionalCount)label+='; '+optionalCount+' non-blocking issue'+(optionalCount===1?'':'s');
     }else if(evidence){
@@ -1031,7 +1039,7 @@ async function inspectGame(game,timeoutMs){
     else if(blockingResources.length)label='Resources failed: '+blockingResources.slice(0,3).join('; ')
     else if(!signals.loaded||!loadEvent){status='review';label='Game page did not finish loading within '+Math.round(probeTimeoutMs/1000)+'s; check again'}
     else if(timedOut){status='review';label='No screen or player detected after '+Math.round(probeTimeoutMs/1000)+'s; check manually'}
-    if(game.url==='5-f.html'&&status==='ready'&&!levelStarted){status='review';label='Menu rendered; sample level did not start'}
+    if((String(game.id)==='5'||game.url==='5-f.html')&&status==='ready'&&!levelStarted){status='review';label='Menu rendered; sample level did not start'}
     return{id:game.id,name:game.name,url:game.url,status:status,label:label,signals:{loaded:signals.loaded,canvas:signals.canvas,media:signals.media,players:signals.players,images:signals.images,graphics:signals.graphics,interactive:signals.interactive,startPrompts:signals.startPrompts,textChars:signals.textChars,loading:signals.loading,loadEvent:loadEvent,timedOut:timedOut},errors:signals.errors.slice(),failedResources:signals.failedResources.slice(),sourceMs:sourceMs,probeMs:probeMs,elapsedMs:Date.now()-started,game:game};
   }catch(error){var failure=String(error&&error.message||error).slice(0,220),transient=auditFailureIsTransient(error);return{id:game.id,name:game.name,url:game.url,status:transient?'review':'broken',label:transient?'Source fetch needs another check: '+failure:failure,signals:{loaded:false,canvas:0,media:0,players:0,images:0,graphics:0,interactive:0,textChars:0,loadEvent:loadEvent,timedOut:false},errors:[],failedResources:[],sourceMs:sourceMs,probeMs:probeMs,elapsedMs:Date.now()-started,game:game}}
   finally{if(frame){releaseGameDocumentUrls(frame);frame.remove()}}
