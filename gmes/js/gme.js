@@ -174,15 +174,25 @@ async function fetchGameHtml(game,timeoutMs=7000){
   }
   if(String(game.id)==='696')html=html.replace(/https:\/\/(?:cdn\.jsdelivr\.net|raw\.esm\.sh)\/gh\/bubblfan\/emu@master\//g,'https://cdn.emulatorjs.org/stable/data/').replace(/https:\/\/(?:cdn\.jsdelivr\.net|raw\.esm\.sh)\/gh\/freebuisness\/assets@[^/]+\/game-recovery\/rom-696\.zip/g,'https://raw.esm.sh/gh/freebuisness/assets@52736d7/game-recovery/rom-696.zip');
   if(String(game.id)==='0'){
-    const scriptUrl='https://raw.esm.sh/gh/bubbls/youtube-playables@main/bowmasters/game.js';
+    const bowmastersRoot='https://raw.esm.sh/gh/bubbls/youtube-playables@main/bowmasters/';
+    const scriptUrl=bowmastersRoot+'game.js';
+    // Keep the stylesheet independent of the srcdoc's inherited site URL.
+    html=html.replace(/(<link\b[^>]*\bhref\s*=\s*)(["'])style\/index\.css(?:[?#][^"']*)?\2/i,function(match,prefix,quote){return prefix+quote+bowmastersRoot+'style/index.css'+quote});
     let code;
     try{code=await requestText(scriptUrl,Math.max(timeoutMs,15000))}
     catch(error){console.warn('[Games] Bowmasters bundle fetch failed; using its linked script instead',error);return html}
 
+    // Inlining the bundle removes document.currentScript.src, which Webpack
+    // normally uses to find its CSS and other assets. Supply the real bundle
+    // URL when its auto-public-path guard would otherwise throw.
+    const publicPathGuard=/if\s*\(\s*!\s*([\w$]+)\s*\)\s*throw\s+new\s+Error\(\s*(["'])Automatic publicPath is not supported in this browser\2\s*\)\s*;?/;
+    let fixedPublicPath=false;
     // Bonus-round HUDs omit the normal combat achievements widget.
     let patched=code.replace(/r = this\.hud\.query\("achievements"\)/g,'r = this.hud.query("achievements") || {totalReward:0,dispose:function(){}}');
     // Campaign bonus rounds return to the campaign rather than the event-only reward window.
     patched=patched.replace('t.options.gameType === d.Z.AppleShoot ? i.Z.instance.showWindow(new m.Z(t.isWin, t.options.isEvent)) : t.options.gameType === d.Z.BirdsHunt ?', 't.options.gameType === d.Z.AppleShoot && t.options.isEvent ? i.Z.instance.showWindow(new m.Z(t.isWin, t.options.isEvent)) : t.options.gameType === d.Z.BirdsHunt && t.options.isEvent ?');
+    patched=patched.replace(publicPathGuard,function(match,publicPathVariable){fixedPublicPath=true;return 'if(!'+publicPathVariable+')'+publicPathVariable+'='+JSON.stringify(scriptUrl)+';'});
+    if(code.indexOf('Automatic publicPath is not supported in this browser')!==-1&&!fixedPublicPath){console.warn('[Games] Bowmasters publicPath format changed; using its linked script instead');return html}
     const inline=patched.replace(/<\/script/gi,'<\\/script');
     html=html.replace(/<script\b[^>]*\bsrc=["']game\.js["'][^>]*>\s*<\/script>/i,function(){return '<script>'+inline+'<'+ '/script>'});
   }
