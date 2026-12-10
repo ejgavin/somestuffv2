@@ -699,12 +699,13 @@
     // Routers often read location through a variable that references the
     // current window (e.g. document.defaultView). The native srcdoc pathname
     // is not the requested URL, so route matching can render nothing.
-    var RULE_WINDOW_FIELDS = /(?<![\w$.])([A-Za-z_$][\w$]*)\s*\.\s*location(?=\s*\.\s*(?:href|origin|pathname|search|hash|hostname|host|port|protocol|assign|replace|reload)\b)/g;
-    var RULE_WINDOW_DESTRUCTURE = /(\{(?=[^{}]{0,180}\bpathname\b)(?=[^{}]{0,180}\b(?:search|hash)\b)[^{}]{1,180}\}\s*=\s*)([A-Za-z_$][\w$]*)\s*\.\s*location\b/g;
+    // Also handle window references exported through objects/modules. Only rewrite
+    // reads, not assignment targets or calls, and let ordinary objects retain
+    // their own location properties.
+    var RULE_WINDOW_READ = /(?<![\w$.?])([A-Za-z_$][\w$]*(?:\s*\.\s*[A-Za-z_$][\w$]*)*?)\s*\.\s*location\b(?=\s*(?:\.\s*(?:href|origin|pathname|search|hash|hostname|host|port|protocol|assign|replace|reload)\b|[;,}:)\]]|$))/g;
     function fixCode(s) {
       return s.replace(RULE1, '__rl').replace(RULE2, '__rl')
-        .replace(RULE_WINDOW_DESTRUCTURE, function (_, lhs, obj) { return lhs + '__relayLocationOf(' + obj + ')'; })
-        .replace(RULE_WINDOW_FIELDS, function (_, obj) { return '__relayLocationOf(' + obj + ')'; });
+        .replace(RULE_WINDOW_READ, function (_, obj) { return '__relayLocationOf(' + obj + ')'; });
     }
     var KW = /^(return|typeof|instanceof|in|of|new|delete|void|throw|case|do|else|yield|await)$/;
     function rewriteLoc(code, transform) {
@@ -976,6 +977,8 @@
       if (v === loc) return;
       var a = abs(v, vurl.href); if (!a) return;
       var nu = new URL(a);
+      // Local, opaque and custom-scheme URLs are not relay page navigations.
+      if (nu.protocol !== 'http:' && nu.protocol !== 'https:') return;
       if (nu.href.split('#')[0] === vurl.href.split('#')[0] && nu.hash) {
         setHash(nu.hash);
         var t = document.getElementById(decodeURIComponent(nu.hash.slice(1)));
@@ -1004,7 +1007,7 @@
     try { Object.defineProperty(window, '__rl', { configurable: true, get: function () { return loc; }, set: function (v) { go(v); } }); } catch (e) {}
     // Only the current window is virtualized. Other windows and ordinary
     // application objects keep their native behavior and security checks.
-    window.__relayLocationOf = function (obj) { return obj === window ? loc : obj.location; };
+    window.__relayLocationOf = function (obj) { return obj === window || obj === document ? loc : obj.location; };
     try { Object.defineProperty(window, 'origin', { configurable: true, get: function () { return vurl.origin; } }); } catch (e) {}
 
     try {
@@ -1761,8 +1764,16 @@
   }
 
   // prio: 0 = needed to show the page, 1 = images and fonts (can wait); cacheable: reuse earlier copies
+  function webURL(value) {
+    try {
+      var u = new URL(value);
+      return u.protocol === 'http:' || u.protocol === 'https:' ? u : null;
+    } catch (e) { return null; }
+  }
+
   async function fetchFollow(url, method, mk, body, prio, cacheable, kind) {
     for (var i = 0; i < 8; i++) {
+      if (!webURL(url)) throw new Error('unsupported address');
       // Apply the existing optional content filter at every hop, including
       // redirects and cache hits. Explicit page navigation is unaffected.
       if (kind && kind !== 'document' && blockedHost(url)) {
@@ -2768,9 +2779,12 @@
 
   async function embed(url, target, opts) {
     if (!tunnel) { statusEl.textContent = 'Confirm the relay server first'; return; }
-    closeSockets();
     target = target || view; opts = opts || {};
     if (!/^[a-z][a-z0-9+.-]*:/i.test(url)) url = 'https://' + url;
+    var valid = webURL(url);
+    if (!valid) { statusEl.textContent = 'Only HTTP and HTTPS addresses are supported'; return; }
+    url = valid.href;
+    closeSockets();
     statusEl.textContent = 'Loading ' + url + ' …';
     loading++; setBusy();
     var skipFn; opts.skip = new Promise(function (r) { skipFn = r; });
@@ -2882,10 +2896,13 @@
     // navigation from the embedded page
     if (d.pu !== 1) return;
     if (d.op === 'back') { back(); return; }
+    // Ignore unsupported frame navigation without replacing the current page.
+    var u = webURL(d.url);
+    if (!u) return;
     if (d.method === 'POST')
-      navigate(d.url, { ref: d.ref, method: 'POST', body: enc.encode(d.query), headers: { 'content-type': 'application/x-www-form-urlencoded' } });
-    else if (d.query != null) { var u = new URL(d.url); u.search = d.query; navigate(u.href, { ref: d.ref }); }
-    else navigate(d.url, { ref: d.ref });
+      navigate(u.href, { ref: d.ref, method: 'POST', body: enc.encode(d.query), headers: { 'content-type': 'application/x-www-form-urlencoded' } });
+    else if (d.query != null) { u.search = d.query; navigate(u.href, { ref: d.ref }); }
+    else navigate(u.href, { ref: d.ref });
   });
 
   // a server named in the link (not fixed in this file) must be approved by the user first
