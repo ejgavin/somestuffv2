@@ -28,6 +28,11 @@
         #view { position:absolute; inset:0; width:100%; height:100%; border:0; background:#fff; }
         #home { position:absolute; inset:0; display:grid; place-items:center; padding:24px; background:radial-gradient(1100px 500px at 50% -10%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 70%), var(--bg); }
         #home .card { max-width:520px; text-align:center; }
+        #checkpoint { display:none; position:absolute; inset:0; z-index:5; place-items:center; padding:24px; background:var(--bg); text-align:center; overflow:auto; }
+        #checkpoint .card { max-width:440px; }
+        #checkpoint h2 { margin:0 0 10px; font-size:23px; }
+        #checkpoint p { color:var(--dim); margin:0 0 18px; line-height:1.55; }
+        #checkpointLink { display:inline-block; border-radius:10px; padding:10px 16px; background:var(--accent); color:#fff; font-weight:600; text-decoration:none; }
         #home .logo { width:64px; height:64px; margin:0 auto 18px; border-radius:20px; display:grid; place-items:center; background:linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 40%, #ff7ad9)); color:#fff; box-shadow:0 10px 40px color-mix(in srgb, var(--accent) 35%, transparent); }
         #home .logo .ic { width:30px; height:30px; stroke-width:2.2; }
         #home h1 { margin:0 0 6px; font-size:26px; letter-spacing:-.02em; }
@@ -148,6 +153,13 @@
               <button class="chip" data-u="en.wikipedia.org">wikipedia</button>
               <button class="chip" data-u="news.ycombinator.com">hacker news</button>
             </div>
+          </div>
+        </div>
+        <div id="checkpoint" role="status">
+          <div class="card">
+            <h2>Browser verification required</h2>
+            <p>This website requires a browser security check that cannot run in Octet's isolated page. Visit the original website to continue.</p>
+            <a id="checkpointLink" target="_blank" rel="noopener noreferrer">Open original website</a>
           </div>
         </div>
         <div id="hud" class="idle">
@@ -1831,6 +1843,20 @@
     });
   }
 
+  // Recognize explicit security checkpoints before executing their scripts.
+  // A normal HTTP error alone is not evidence of a browser challenge.
+  function isSecurityCheckpoint(res, doc) {
+    if ((res.headers.get('x-vercel-mitigated') || '').toLowerCase() === 'challenge' ||
+        (res.headers.get('cf-mitigated') || '').toLowerCase() === 'challenge') return true;
+    var title = (doc.title || '').trim();
+    var html = doc.documentElement.outerHTML;
+    if (/^Vercel Security Checkpoint$/i.test(title) &&
+        /(?:verifying your browser|\/\.well-known\/vercel\/security\/)/i.test(html)) return true;
+    return /^(403|429|503)$/.test(String(res.status)) &&
+      /^Just a moment(?:\.{3}|…)?$/i.test(title) &&
+      /\/cdn-cgi\/challenge-platform\//i.test(html);
+  }
+
   async function build(url, opts) {
     opts = opts || {};
     var r = await fetchFollow(url, opts.method || 'GET', function (u, m) { return std('document', u, m, opts.ref, opts.headers); }, opts.body || null, 0, false, 'document');
@@ -1844,6 +1870,9 @@
     }
 
     var doc = new DOMParser().parseFromString(decodeBody(res), 'text/html');
+    if (isSecurityCheckpoint(res, doc)) {
+      return { url: final, checkpoint: true, html: errorPage('Browser verification required. Visit the original website to continue.') };
+    }
     var baseEl = doc.querySelector('base[href]'), base = final;
     if (baseEl) { try { base = new URL(baseEl.getAttribute('href'), final).href; } catch (e) {} baseEl.remove(); }
     var abs = function (u) { try { return new URL(u, base).href; } catch (e) { return null; } };
@@ -2784,6 +2813,10 @@
     var valid = webURL(url);
     if (!valid) { statusEl.textContent = 'Only HTTP and HTTPS addresses are supported'; return; }
     url = valid.href;
+    if (target === view) {
+      $('checkpoint').style.display = 'none';
+      $('checkpointLink').removeAttribute('href');
+    }
     closeSockets();
     statusEl.textContent = 'Loading ' + url + ' …';
     loading++; setBusy();
@@ -2798,8 +2831,18 @@
       target.setAttribute('allow', 'fullscreen; autoplay; gamepad; clipboard-write; picture-in-picture');
       target.srcdoc = out.html;
       home.style.display = 'none';
-      statusEl.textContent = out.url;
-      if (target === view) input.value = out.url;
+      statusEl.textContent = out.checkpoint ? 'Browser verification required' : out.url;
+      if (target === view) {
+        input.value = out.url;
+        if (out.checkpoint) {
+          var original = webURL(out.url);
+          if (original) {
+            original.username = ''; original.password = '';
+            $('checkpointLink').setAttribute('href', original.href);
+            $('checkpoint').style.display = 'grid';
+          }
+        }
+      }
       return out.url;
     } catch (e) {
       console.error('[relay] page failed', e);
