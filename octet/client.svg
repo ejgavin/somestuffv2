@@ -416,7 +416,7 @@
         }else if(r.status!==204)throw new Error('unexpected poll status');
         this.state='online';backoff=500;
       }catch(e){this.state='offline';await new Promise(function(r){setTimeout(r,backoff);});backoff=Math.min(backoff*2,8000);continue;}
-      finally{clearTimeout(timer);}
+      finally{clearTimeout(timer);last=Date.now();}
       await pause(this.pending.size||this.sockets.size||this.waitq.length||this.lowq.length?100:1000);
     }
   };
@@ -2949,6 +2949,7 @@
           var gap=100-(Date.now()-this.lastPoll);if(gap>0)await new Promise(function(r){setTimeout(r,gap);});
           this.lastPoll=Date.now();
           var r=await diagFetch(SERVER+'/poll'+this.qs+'&ack='+this.ack,{readBinary:true,traceBinary:true},this.ac.signal,Math.min(remaining,8000));
+          this.lastPoll=Date.now();
           diagStatus(r);
           if(r.status===204)continue;
           var seq=Number(r.headers.get('x-octet-poll-sequence'));
