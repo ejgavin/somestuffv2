@@ -173,6 +173,7 @@
           <div class="opt"><div>Block ads &amp; trackers<small>Faster pages, fewer stuck loads</small></div><label class="switch"><input type="checkbox" id="blockAds" checked="checked" /><span></span></label></div>
           <div class="opt disabled" id="storeOpt"><div>Real storage<small>Unavailable in isolated pages</small></div><label class="switch"><input type="checkbox" id="storage" disabled="disabled" /><span></span></label></div>
           <div class="opt"><div>Experimental streaming uploads<small id="streamToggleStatus">Off — use batched POSTs</small></div><label class="switch"><input type="checkbox" id="experimentalStream" /><span></span></label></div>
+          <div class="opt"><div>Experimental faster requests<small id="fastStatus">Off — standard request processing</small></div><label class="switch"><input type="checkbox" id="experimentalFast" /><span></span></label></div>
           <div class="info"><div>Relay: <span id="infoServer"></span></div><div>Upload channel: <span id="infoMode">-</span></div></div>
           <div class="relay-tests"><button id="openDiagnostics" type="button">Open full diagnostics</button><button id="testConnection" type="button">Test connection</button><button id="testStreaming" type="button">Test streaming upload</button></div>
           <div id="testResult" role="status" aria-live="polite"></div>
@@ -278,6 +279,7 @@
   // Always default to batched uploads. The user may opt into a live
   // request-stream probe in Settings; batching continues until acknowledged.
   var AUTO_STREAM_UP = false;
+  var FAST_REQUESTS = false; // explicit opt-in, never persisted
 
   // ---- compressed responses stay compressed on the wire and are unpacked here ----
   var ENC = (function () {
@@ -324,6 +326,7 @@
   // ===================================================================
   function Tunnel(server) {
     this.server = server;
+    this.fast = FAST_REQUESTS;
     this.sid = Array.from(crypto.getRandomValues(new Uint8Array(16))).map(function (b) { return (b % 36).toString(36); }).join('');
     this.nextId = 1;
     this.pending = new Map();     // requests sent to the server, waiting for an answer
@@ -369,7 +372,7 @@
     }
   };
   Tunnel.prototype.feed = function (chunk) {
-    this.buf = join([this.buf, chunk]);
+    this.buf = this.fast && !this.buf.length ? chunk : join([this.buf, chunk]);
     var off = 0, b = this.buf;
     while (b.length - off >= 9) {
       var dv = new DataView(b.buffer, b.byteOffset + off);
@@ -379,7 +382,7 @@
       off += 9 + len;
       this.on(type, id, payload);
     }
-    this.buf = off ? b.slice(off) : b;
+    this.buf = off === b.length && this.fast ? new Uint8Array(0) : off ? b.slice(off) : b;
   };
   Tunnel.prototype.on = function (type, id, p) {
     if (type === T.PING) { if (id === 0xFFFFFFFF) this.probeAck(); return; }
@@ -405,7 +408,7 @@
     else if (type === T.DATA) s.chunks.push(p);
     else if (type === T.DONE) {
       this.pending.delete(id);
-      s.resolve({ status: s.head.status, headers: new Headers(s.head.headers), body: join(s.chunks) });
+      s.resolve({ status: s.head.status, headers: new Headers(s.head.headers), body: this.fast && s.chunks.length === 1 ? s.chunks[0] : join(s.chunks) });
     } else if (type === T.ERR) {
       this.pending.delete(id);
       s.reject(new Error(dec.decode(p)));
@@ -417,7 +420,7 @@
   Tunnel.prototype.request = function (method, url, headers, body, prio) {
     var self = this;
     return new Promise(function (resolve, reject) {
-      (prio ? self.lowq : self.waitq).push({ method: method, url: url, headers: headers || {}, body: body, resolve: resolve, reject: reject });
+      (prio ? self.lowq : self.waitq).push({ method: method, url: url, headers: headers || {}, body: body, lowPriority: !!prio, resolve: resolve, reject: reject });
       self.pump();
     });
   };
@@ -432,10 +435,25 @@
           resolve: function (v) { self.inflight--; w.resolve(v); self.pump(); },
           reject: function (e) { self.inflight--; w.reject(e); self.pump(); }
         });
-        var parts = [frame(T.REQ, id, enc.encode(JSON.stringify({ method: w.method, url: w.url, headers: w.headers })))];
-        if (w.body && w.body.length) parts.push(frame(T.BODY, id, w.body));
-        parts.push(frame(T.END, id));
-        self.sendUp(join(parts), id, false);
+        var meta = enc.encode(JSON.stringify({ method: w.method, url: w.url, headers: w.headers }));
+        var bytes;
+        if (self.fast) { // write the exact same framed request into one allocation
+          var n = w.body && w.body.length || 0;
+          bytes = new Uint8Array(18 + meta.length + (n ? 9 + n : 0));
+          var dv = new DataView(bytes.buffer), off = 0;
+          function put(type, payload) {
+            var len = payload ? payload.length : 0;
+            bytes[off] = type; dv.setUint32(off + 1, id); dv.setUint32(off + 5, len);
+            if (len) bytes.set(payload, off + 9);
+            off += 9 + len;
+          }
+          put(T.REQ, meta); if (n) put(T.BODY, w.body); put(T.END);
+        } else {
+          var parts = [frame(T.REQ, id, meta)];
+          if (w.body && w.body.length) parts.push(frame(T.BODY, id, w.body));
+          parts.push(frame(T.END, id)); bytes = join(parts);
+        }
+        self.sendUp(bytes, id, false, !w.lowPriority);
       })(this.waitq.length ? this.waitq.shift() : this.lowq.shift());
     }
   };
@@ -527,12 +545,12 @@
     }
   };
   // ordered = true keeps strict order (websocket frames); requests do not care
-  Tunnel.prototype.sendUp = function (bytes, id, ordered) {
+  Tunnel.prototype.sendUp = function (bytes, id, ordered, urgent) {
     if (this.streamReady && this.idleLanes()) {
       try { this.ctrl.enqueue(bytes); return; } catch (e) { this.dropStream('stream closed', false); return; }
     }
     var lane = ordered ? this.laneO : this.laneP;
-    lane.out.push({ b: bytes, id: id });
+    lane.out.push({ b: bytes, id: id, urgent: urgent });
     if (this.streamReady) { this.drainStream(); return; }
     this.flush(lane);
   };
@@ -568,7 +586,8 @@
     };
     // Give independent resource requests a tiny window to join the next POST.
     // The first page request and ordered WebSocket frames remain immediate.
-    if (lane === this.laneP && lane.out.length && lane.out[0].id !== 1) setTimeout(run, 4);
+    if (lane === this.laneP && lane.out.length && lane.out[0].id !== 1 &&
+        !(this.fast && lane.busy === 0 && lane.out[0].urgent)) setTimeout(run, 4);
     else Promise.resolve().then(run);
   };
   Tunnel.prototype.post = async function (items, lane) {
@@ -577,7 +596,7 @@
       var r = await fetch(this.server + '/up' + this.qs(), {
         method: 'POST',
         // A typed-array body is still binary; no MIME header needed on /up.
-        body: join(items.map(function (x) { return x.b; }))
+        body: this.fast && items.length === 1 ? items[0].b : join(items.map(function (x) { return x.b; }))
       });
       if (r.status === 429) {                       // server full: keep the work, try again shortly
         this.state = 'busy';
@@ -3217,6 +3236,13 @@
   $('hudPill').addEventListener('click', function () {
     var h = $('hud'); h.className = h.className.indexOf('open') >= 0 ? h.className.replace('open', '').trim() : 'open ' + h.className;
     hudKey = ''; renderHud();
+  });
+  var fastBox = $('experimentalFast');
+  fastBox.checked = false;
+  fastBox.addEventListener('change', function () {
+    FAST_REQUESTS = fastBox.checked;
+    if (tunnel) tunnel.fast = FAST_REQUESTS;
+    $('fastStatus').textContent = FAST_REQUESTS ? 'On — low-copy frames and immediate idle priority requests' : 'Off — standard request processing';
   });
   var experimentBox = $('experimentalStream');
   if (!STREAM_UP) { experimentBox.disabled = true; $('streamToggleStatus').textContent = 'Request streaming not supported by this browser'; }
