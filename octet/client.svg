@@ -805,13 +805,18 @@
     // reads, not assignment targets or calls, and let ordinary objects retain
     // their own location properties.
     var RULE_WINDOW_READ = /(?<![\w$.?])([A-Za-z_$][\w$]*(?:\s*\.\s*[A-Za-z_$][\w$]*)*?)\s*\.\s*location\b(?=\s*(?:\.\s*(?:href|origin|pathname|search|hash|hostname|host|port|protocol|assign|replace|reload)\b|[;,}:)\]]|$))/g;
+    // Libraries sometimes create a blank iframe solely to capture history
+    // methods. Preserve genuine cross-frame checks, but allow the isolated
+    // page's own history facade as a fallback for its blank helper frames.
+    var RULE_FRAME_HISTORY = /(?<![\w$.?])([A-Za-z_$][\w$]*(?:\s*\.\s*[A-Za-z_$][\w$]*)*?)\s*\.\s*contentWindow\s*(?:\?\.|\.)\s*history\b(?=\s*(?:[.,;:?})\]]|$))/g;
     function fixCode(s) {
       return s.replace(RULE1, '__rl').replace(RULE2, '__rl')
-        .replace(RULE_WINDOW_READ, function (_, obj) { return '__relayLocationOf(' + obj + ')'; });
+        .replace(RULE_WINDOW_READ, function (_, obj) { return '__relayLocationOf(' + obj + ')'; })
+        .replace(RULE_FRAME_HISTORY, function (_, obj) { return '__relayFrameHistory(' + obj + ')'; });
     }
     var KW = /^(return|typeof|instanceof|in|of|new|delete|void|throw|case|do|else|yield|await)$/;
     function rewriteLoc(code, transform) {
-      if (!transform && code.indexOf('location') < 0) return code;
+      if (!transform && code.indexOf('location') < 0 && code.indexOf('contentWindow') < 0) return code;
       var out = [], seg = '', i = 0, n = code.length, c, j, nx, ch;
       var tpl = false, tbuf = '', stack = [], depth = 0, last = '', word = '';
       // Track import(...) as tokens, not just a string pattern. A method named
@@ -1171,6 +1176,18 @@
     // Only the current window is virtualized. Other windows and ordinary
     // application objects keep their native behavior and security checks.
     window.__relayLocationOf = function (obj) { return obj === window || obj === document ? loc : obj.location; };
+    window.__relayFrameHistory = function (el) {
+      if (!el) return undefined;
+      var child = el.contentWindow;
+      if (!child) return undefined;
+      // Do not obtain or expose a restricted child or host history object.
+      // For a local, explicitly blank helper only, use this page's own shim.
+      if (el instanceof HTMLIFrameElement && el.ownerDocument === document &&
+          !hasAttr.call(el, 'srcdoc') && /^(?:about:blank)?$/i.test(getAttr.call(el, 'src') || '')) {
+        return window.history;
+      }
+      return child.history;
+    };
     try { Object.defineProperty(window, 'origin', { configurable: true, get: function () { return vurl.origin; } }); } catch (e) {}
 
     try {
