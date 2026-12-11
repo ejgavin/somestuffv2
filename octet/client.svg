@@ -2698,7 +2698,8 @@
     ['binary','256 KiB download integrity','Data transfer'],
     ['gzip','Compressed response handling','Data transfer'],
     ['video-octet','Video through Octet data frames','Video'],
-    ['multi','Concurrent request multiplexing','Data transfer'],
+    ['multi-batch','Logical multiplexing in one upload','Data transfer'],
+    ['multi','Parallel HTTP uploads (4 separate POSTs)','Data transfer'],
     ['http','HEAD, redirect and HTTP error status','Data transfer'],
     ['ws','WebSocket frame round trip','WebSockets'],
     ['external','Real HTTPS destination','Internet checks'],
@@ -3331,10 +3332,27 @@
         await diagVideoHash(r.body);
         return r.bytes+' bytes · framed transfer '+diagTime(r.elapsed)+' · '+await diagVideoPlayback(r.body,ac.signal,'OCTET');
       },needFixture()||videoSkip);
-      await step('multi',async function(){
-        var specs=[1,2,3,4].map(function(n){return {url:fixture+'/delay/'+n};}),r=await channel.requests(specs,true);
+      function multiplexSpecs(){return [1,2,3,4].map(function(n){return {url:fixture+'/delay/'+n};});}
+      function multiplexResult(r,label){
         diagCheck(r.items.every(function(x,i){return !x.error&&x.status===200&&dec.decode(x.body)==='fixture-'+(i+1);}), 'Responses did not map to the correct request IDs.');
-        return '4 independent POSTs · 4/4 correct responses · '+diagTime(r.elapsed)+' total · completion order '+r.order.map(function(id){return r.items.findIndex(function(x){return x.id===id;})+1;}).join(', ');
+        return label+' · 4/4 correct responses · '+diagTime(r.elapsed)+' total · completion order '+r.order.map(function(id){return r.items.findIndex(function(x){return x.id===id;})+1;}).join(', ');
+      }
+      await step('multi-batch',async function(){
+        return multiplexResult(await channel.requests(multiplexSpecs(),false),'1 POST with 4 logical requests');
+      },needFixture());
+      await step('multi',async function(){
+        // Isolate physical upload concurrency from the other functional checks.
+        // Do not replay failed POSTs or change the selected transport.
+        var isolated=new DiagnosticChannel(ac.signal,channel.poll);
+        try{
+          await isolated.open(6000);
+          try{
+            return multiplexResult(await isolated.requests(multiplexSpecs(),true),'4 independent POSTs');
+          }catch(e){
+            if(e&&e.name==='TypeError')throw diagError('A concurrent fetch failed; no HTTP status was exposed for the failed request. See trace. Other checks use their own channel.');
+            throw e;
+          }
+        }finally{isolated.close();}
       },needFixture());
       await step('http',async function(){
         var r=(await channel.requests([{url:fixture+'/text',method:'HEAD'},{url:fixture+'/redirect'},{url:fixture+'/missing'}])).items;
