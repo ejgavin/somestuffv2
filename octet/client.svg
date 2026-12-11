@@ -1595,6 +1595,98 @@
       try { Object.defineProperty(window[n].prototype, 'integrity', { configurable: true, get: function () { return ''; }, set: function () {} }); } catch (e) {}
     });
 
+    // Some editors read ClipboardItem objects from navigator.clipboard after
+    // handling a paste. An opaque iframe may not have Async Clipboard access.
+    // Reuse ONLY images already supplied by a paste event in this document;
+    // do not ask the parent to read its clipboard or grant new permissions.
+    function installPasteImageRead() {
+      var clipboard;
+      try { clipboard = navigator.clipboard; } catch (_) {}
+      var nativeRead = clipboard && typeof clipboard.read === 'function' ? clipboard.read.bind(clipboard) : null;
+      var pastedImages = null, expiry = 0;
+      function imageItem(blob) {
+        if (typeof ClipboardItem === 'function') {
+          try { return new ClipboardItem({ [blob.type]: blob }); } catch (_) {}
+        }
+        return { types: [blob.type], getType: function (type) {
+          return type === blob.type ? Promise.resolve(blob) : Promise.reject(new DOMException('Clipboard type not found', 'NotFoundError'));
+        } };
+      }
+      function read() {
+        if (pastedImages && performance.now() <= expiry) return Promise.resolve(pastedImages.map(imageItem));
+        if (nativeRead) return nativeRead.apply(null, arguments);
+        return Promise.reject(new DOMException('Clipboard read requires a paste action', 'NotAllowedError'));
+      }
+      try {
+        if (clipboard) Object.defineProperty(clipboard, 'read', { configurable: true, value: read });
+        else Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { read: read } });
+      } catch (_) { return; }
+      document.addEventListener('paste', function (event) {
+        // Both trusted paste and a page's own synthetic event contain data
+        // already available to this document. No additional data is obtained.
+        var data = event.clipboardData, images = [];
+        if (data) {
+          images = Array.from(data.files || []).filter(function (f) { return /^image\//i.test(f.type); });
+          if (!images.length) Array.from(data.items || []).forEach(function (item) {
+            if (item.kind !== 'file' || !/^image\//i.test(item.type)) return;
+            var file = item.getAsFile(); if (file) images.push(file);
+          });
+        }
+        pastedImages = images.length ? images : null;
+        expiry = performance.now() + 500;
+        var current = pastedImages;
+        setTimeout(function () { if (pastedImages === current) pastedImages = null; }, 500);
+      }, true);
+    }
+    installPasteImageRead();
+
+    // File drops must not become browser navigations. Preserve an app's own
+    // drop handling; if it didn't consume an image dropped onto an editable
+    // control, offer that same file through the regular paste-event API.
+    function isFileDrag(data) {
+      return data && (data.files && data.files.length > 0 || Array.from(data.types || []).indexOf('Files') >= 0);
+    }
+    function dragEditor(node) {
+      if (!node || !node.closest) return null;
+      var editor = node.closest('textarea,input[type=text],input[type=search],input:not([type]),[contenteditable=true],[contenteditable=""]');
+      if (editor && !editor.disabled && !editor.readOnly) return editor;
+      var focused = document.activeElement, form = node.closest('form');
+      if (form && focused && form.contains(focused) && focused.matches('textarea,[contenteditable=true],[contenteditable=""]') && !focused.disabled && !focused.readOnly) return focused;
+      return null;
+    }
+    function imagePaste(editor, files) {
+      try {
+        var data = new DataTransfer();
+        Array.from(files).filter(function (f) { return /^image\//i.test(f.type); }).forEach(function (f) { data.items.add(f); });
+        if (!data.files.length) return;
+        editor.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true, composed: true }));
+      } catch (_) {}
+    }
+    window.addEventListener('dragover', function (e) {
+      if (isFileDrag(e.dataTransfer) && !e.defaultPrevented) {
+        e.preventDefault(); try { e.dataTransfer.dropEffect = 'copy'; } catch (_) {}
+      }
+    });
+    window.addEventListener('drop', function (e) {
+      if (!isFileDrag(e.dataTransfer) || e.defaultPrevented) return;
+      e.preventDefault();
+      var editor = dragEditor(e.target);
+      if (editor) imagePaste(editor, e.dataTransfer.files);
+    });
+    window.addEventListener('message', function (e) {
+      // Only the Octet host can provide a file that was dropped on the
+      // viewport rather than delivered natively to this embedded document.
+      if (e.source !== P || !e.data || e.data.pu !== 5 || e.data.op !== 'image-drop') return;
+      try {
+        var data = new DataTransfer();
+        Array.from(e.data.files || []).filter(function (f) { return f instanceof File && /^image\//i.test(f.type); }).forEach(function (f) { data.items.add(f); });
+        if (!data.files.length) return;
+        var target = document.elementFromPoint(e.data.x, e.data.y);
+        if (!target) return;
+        target.dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true, composed: true, clientX: e.data.x, clientY: e.data.y }));
+      } catch (_) {}
+    });
+
     // ---- fetch ----
     async function bodyOf(src, headers) {
       var r = new Response(src), buf = await r.arrayBuffer();
@@ -2257,6 +2349,22 @@
   var view = $('view'), input = $('url'), statusEl = $('status'), home = $('home');
   var scriptsBox = $('scripts'), storageBox = $('storage');
   var hist = [], pos = -1, wsmap = {}, loading = 0, activePageUrl = null;
+  function hostFileDrag(e) {
+    var d = e.dataTransfer;
+    return d && (d.files && d.files.length > 0 || Array.from(d.types || []).indexOf('Files') >= 0);
+  }
+  window.addEventListener('dragover', function (e) {
+    if (hostFileDrag(e)) { e.preventDefault(); try { e.dataTransfer.dropEffect = 'copy'; } catch (_) {} }
+  });
+  window.addEventListener('drop', function (e) {
+    if (!hostFileDrag(e)) return;
+    e.preventDefault();
+    if (!activePageUrl || e.target !== view && e.target !== $('stage')) return;
+    var rect = view.getBoundingClientRect(), x = e.clientX - rect.left, y = e.clientY - rect.top;
+    if (x < 0 || y < 0 || x >= rect.width || y >= rect.height) return;
+    var files = Array.from(e.dataTransfer.files || []).filter(function (f) { return /^image\//i.test(f.type); });
+    if (files.length) view.contentWindow.postMessage({ pu: 5, op: 'image-drop', files: files, x: x, y: y }, '*');
+  });
 
   window.OctetRelay = { embed: null, tunnel: null, server: SERVER };
 
