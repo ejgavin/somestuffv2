@@ -809,8 +809,13 @@
     // methods. Preserve genuine cross-frame checks, but allow the isolated
     // page's own history facade as a fallback for its blank helper frames.
     var RULE_FRAME_HISTORY = /(?<![\w$.?])([A-Za-z_$][\w$]*(?:\s*\.\s*[A-Za-z_$][\w$]*)*?)\s*\.\s*contentWindow\s*(?:\?\.|\.)\s*history\b(?=\s*(?:[.,;:?})\]]|$))/g;
+    // The embedded page believes it is the top-level page: window.top and window.parent are the window itself
+    // (the real ones are the relay page, a different origin, and reading anything from them throws).
+    var RULE_TOP = /(?<![\w$.])(window|self|globalThis)(\s*\??\.\s*)top\b(?![\w$])(?!\s*(?:=(?!=)|\+\+|--))/g;
+    var RULE_PARENT = /(?<![\w$.])(window|self|globalThis)(\s*\??\.\s*)parent\b(?![\w$])(?!\s*(?:=(?!=)|\+\+|--))/g;
     function fixCode(s) {
       return s.replace(RULE1, '__rl').replace(RULE2, '__rl')
+        .replace(RULE_TOP, '$1$2__rt').replace(RULE_PARENT, '$1$2__rp')
         .replace(RULE_WINDOW_READ, function (_, obj) { return '__relayLocationOf(' + obj + ')'; })
         .replace(RULE_FRAME_HISTORY, function (_, obj) { return '__relayFrameHistory(' + obj + ')'; });
     }
@@ -1041,7 +1046,9 @@
     window.__relayBase0 = BASE;
     var HINT = /^\s*(modulepreload|preload|prefetch|prerender|preconnect|dns-prefetch)\s*$/i;
 
+    var scriptCode = new Map();
     function rememberScript(blob, code) {
+      if (code.length < 12000000) { scriptCode.set(blob, code); if (scriptCode.size > 12) scriptCode.delete(scriptCode.keys().next().value); }
       var match = /\/\/# sourceURL=(octet-source:\/\/[^\r\n]+)\s*$/.exec(code);
       if (match) scriptOrigins.set(blob, match[1]);
       return blob;
@@ -1063,7 +1070,16 @@
       }
       if (source && !reportedFrameErrors.has(source)) {
         reportedFrameErrors.add(source);
-        console.warn('[relay] Frame access blocked in script: ' + source + '\n' + String(reason.stack || '').split('\n').slice(0, 6).join('\n'));
+        var at = /:(\d+):(\d+)\)?\s*$/m.exec(String(reason.stack || '').split('\n').filter(function (l) { return /^\s*at /.test(l); }).join('\n'));
+        var text = '';
+        try {
+          var label = 'sourceURL=octet-source://' + source;
+          Array.prototype.forEach.call(document.scripts, function (el) { if (!text && el.textContent.indexOf(label) >= 0) text = el.textContent; });
+          if (!text) scriptOrigins.forEach(function (l, b) { if (!text && l === 'octet-source://' + source && scriptCode.has(b)) text = scriptCode.get(b); });
+        } catch (e) {}
+        var near = '';
+        if (at && text) { var row = text.split('\n')[Number(at[1]) - 1] || '', col = Number(at[2]); near = '\nsource around ' + at[1] + ':' + at[2] + ':\n' + row.slice(Math.max(0, col - 260), col + 160); }
+        console.warn('[relay] Frame access blocked in script: ' + source + '\n' + String(reason.stack || '').split('\n').slice(0, 6).join('\n') + near);
       }
     }
     // A blocked CAPTCHA frame requires the original website context.
@@ -1172,6 +1188,10 @@
     loc.reload = function () { P.postMessage({ pu: 1, url: vurl.href, ref: vurl.href }, '*'); };
     loc.toString = function () { return vurl.href; };
     loc.ancestorOrigins = [];
+    try {
+      Object.defineProperty(window, '__rt', { configurable: true, get: function () { return window; } });
+      Object.defineProperty(window, '__rp', { configurable: true, get: function () { return window; } });
+    } catch (e) {}
     try { Object.defineProperty(window, '__rl', { configurable: true, get: function () { return loc; }, set: function (v) { go(v); } }); } catch (e) {}
     // Only the current window is virtualized. Other windows and ordinary
     // application objects keep their native behavior and security checks.
