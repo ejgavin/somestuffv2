@@ -42,6 +42,7 @@
         .chip:hover { border-color:var(--accent); }
         #statusBar { display:flex; align-items:center; gap:10px; padding:5px 14px; font-size:12px; color:var(--dim); background:var(--panel); border-top:1px solid var(--line); }
         #status { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+        #verifyLink { display:none; flex:none; color:var(--accent); text-decoration:underline; white-space:nowrap; }
         #skipBtn { display:none; flex:none; padding:3px 10px; border:0; border-radius:8px; background:var(--accent); color:#fff; cursor:pointer; font:inherit; }
         #notice { display:none; align-items:center; gap:12px; padding:9px 14px; background:color-mix(in srgb, var(--warn) 18%, var(--panel)); border-bottom:1px solid var(--line); font-size:13px; }
         #notice button { margin-left:auto; padding:6px 12px; border:0; border-radius:8px; background:var(--accent); color:#fff; cursor:pointer; font:inherit; }
@@ -217,7 +218,7 @@
           </div>
         </div>
       </div>
-      <div id="statusBar"><span id="status">Ready</span><button id="skipBtn">Show page now</button></div>
+      <div id="statusBar"><span id="status">Ready</span><a id="verifyLink" target="_blank" rel="noopener noreferrer" title="Verification needs the original site">Open site for verification</a><button id="skipBtn">Show page now</button></div>
     </div>
   </foreignObject>
 
@@ -1060,8 +1061,31 @@
         console.warn('[relay] Frame access blocked in script: ' + source);
       }
     }
+    // A blocked CAPTCHA frame requires the original website context.
+    // Notify the UI without modifying, solving or suppressing the challenge.
+    var verificationNotified = false;
+    function verificationBlocked() {
+      if (verificationNotified) return;
+      verificationNotified = true;
+      P.postMessage({ pu: 4, op: 'verification-blocked' }, '*');
+    }
+    window.addEventListener('securitypolicyviolation', function (e) {
+      if (e.effectiveDirective !== 'frame-src' && e.effectiveDirective !== 'child-src') return;
+      try {
+        var u = new URL(e.blockedURI);
+        if (/(^|\.)recaptcha\.net$/i.test(u.hostname) ||
+            /(^|\.)google\.com$/i.test(u.hostname) && /^\/recaptcha(?:\/|$)/i.test(u.pathname) ||
+            /(^|\.)hcaptcha\.com$/i.test(u.hostname) ||
+            u.hostname === 'challenges.cloudflare.com') verificationBlocked();
+      } catch (_) {}
+    });
     window.addEventListener('unhandledrejection', function (e) { reportFrameError(e.reason); });
-    window.addEventListener('error', function (e) { reportFrameError(e.error, e.filename); });
+    window.addEventListener('error', function (e) {
+      reportFrameError(e.error, e.filename);
+      // A definite reCAPTCHA initialization failure is another useful signal.
+      if (/Missing required parameters: sitekey/i.test(String(e.message || '')) &&
+          /recaptcha/i.test(String(e.filename || ''))) verificationBlocked();
+    });
 
     window.addEventListener('message', function (e) {
       if (e.source !== P) return;
@@ -2215,7 +2239,7 @@
   function $(id) { return document.getElementById(id); }
   var view = $('view'), input = $('url'), statusEl = $('status'), home = $('home');
   var scriptsBox = $('scripts'), storageBox = $('storage');
-  var hist = [], pos = -1, wsmap = {}, loading = 0;
+  var hist = [], pos = -1, wsmap = {}, loading = 0, activePageUrl = null;
 
   window.OctetRelay = { embed: null, tunnel: null, server: SERVER };
 
@@ -3023,6 +3047,9 @@
     if (target === view) {
       $('checkpoint').style.display = 'none';
       $('checkpointLink').removeAttribute('href');
+      $('verifyLink').style.display = 'none';
+      $('verifyLink').removeAttribute('href');
+      activePageUrl = null;
     }
     closeSockets();
     statusEl.textContent = 'Loading ' + url + ' …';
@@ -3036,6 +3063,7 @@
       var out = await build(url, opts);
       target.setAttribute('sandbox', 'allow-scripts allow-forms allow-pointer-lock allow-modals allow-downloads allow-presentation');
       target.setAttribute('allow', 'fullscreen; autoplay; gamepad; clipboard-write; picture-in-picture');
+      if (target === view) activePageUrl = out.url;
       target.srcdoc = out.html;
       home.style.display = 'none';
       statusEl.textContent = out.checkpoint ? 'Browser verification required' : out.url;
@@ -3086,6 +3114,16 @@
     var d = e.data, src = e.source;
     if (!src || src !== view.contentWindow || !d || !tunnel) return;
     var reply = function (o, tr) { try { src.postMessage(o, '*', tr || []); } catch (x) {} };
+
+    if (d.pu === 4 && d.op === 'verification-blocked') {
+      var directPage = activePageUrl && webURL(activePageUrl);
+      if (directPage) {
+        directPage.username = ''; directPage.password = '';
+        $('verifyLink').setAttribute('href', directPage.href);
+        $('verifyLink').style.display = 'inline-block';
+      }
+      return;
+    }
 
     // a request made by the embedded page itself
     if (d.pu === 2) {
