@@ -2636,12 +2636,16 @@
     ['sandbox','Isolated page rendering','Client'],
     ['health','Relay health endpoint','Connection'],
     ['protocol','HTTP protocol and connection metadata','Connection'],
+    ['video-http','Finite video transfer & integrity','Video'],
+    ['video-range','Video HEAD and byte range','Video'],
+    ['video-play','Video decoding and playback','Video'],
     ['down','Download stream & immediate heartbeat','Connection'],
     ['ping','Batched upload & round-trip latency','Connection'],
     ['text','Text response and headers','Data transfer'],
     ['echo','Binary POST body round trip','Data transfer'],
     ['binary','256 KiB download integrity','Data transfer'],
     ['gzip','Compressed response handling','Data transfer'],
+    ['video-octet','Video through Octet data frames','Video'],
     ['multi','Concurrent request multiplexing','Data transfer'],
     ['http','HEAD, redirect and HTTP error status','Data transfer'],
     ['ws','WebSocket frame round trip','WebSockets'],
@@ -2689,7 +2693,7 @@
   function diagTraceURL(input){
     try{
       var u=new URL(input,SERVER+'/'),q=new URLSearchParams();
-      var allow=['diag','binary','check'];
+      var allow=['diag','binary','video','check'];
       u.searchParams.forEach(function(v,k){
         if((allow.indexOf(k)>=0 && /^\d{1,16}$/.test(v)) || (k==='rid' && /^[a-f0-9]{16}$/.test(v))) q.append(k,v);
         else q.append(k,'[redacted]');
@@ -2711,7 +2715,7 @@
     tr.lines.push('+'+(performance.now()-tr.start).toFixed(1).padStart(8,' ')+' ms  '+topic+'  '+diagTraceSafe(detail,tr));
   }
   function diagTraceHeaders(headers,tr){
-    var allowed=new Set(['accept','accept-encoding','content-type','content-length','content-encoding','cache-control','pragma','date','expires','last-modified','etag','location','retry-after','vary','server','via','age','transfer-encoding','connection','alt-svc','x-accel-buffering','x-content-type-options','access-control-allow-origin','access-control-allow-methods','access-control-allow-headers','access-control-expose-headers','access-control-max-age','timing-allow-origin','server-timing','cf-ray','cf-cache-status','x-koyeb-backend','x-koyeb-glb','x-octet-request-id','x-octet-relay-http','x-octet-received-at','x-octet-observed-request']);
+    var allowed=new Set(['accept','accept-encoding','content-type','content-length','content-encoding','range','content-range','accept-ranges','cache-control','pragma','date','expires','last-modified','etag','location','retry-after','vary','server','via','age','transfer-encoding','connection','alt-svc','x-accel-buffering','x-content-type-options','access-control-allow-origin','access-control-allow-methods','access-control-allow-headers','access-control-expose-headers','access-control-max-age','timing-allow-origin','server-timing','cf-ray','cf-cache-status','x-koyeb-backend','x-koyeb-glb','x-octet-request-id','x-octet-relay-http','x-octet-received-at','x-octet-observed-request']);
     var selected=[],omitted=0;
     try{new Headers(headers||{}).forEach(function(v,k){
       if(k==='x-octet-observed-request')return;
@@ -2795,7 +2799,20 @@
       if(request)response.diagRequestURL=request.url;
       var length='not read';
       if(response.ok && (!opts.method || opts.method==='GET')) {
-        if(opts.readBinary){response.diagBinary=new Uint8Array(await response.arrayBuffer());length=response.diagBinary.byteLength+' bytes';}
+        if(opts.readBinary){
+          if(opts.traceBinary){
+            var reader=response.body.getReader(), chunks=[], total=0,last=performance.now(),index=0;
+            for(;;){
+              var x=await reader.read();if(x.done)break;
+              total+=x.value.length;diagCheck(total<=524288,'Fixed video fixture exceeded its size limit.');
+              chunks.push(x.value);
+              diagTraceEvent(tr,request.id+' VIDEO CHUNK','#'+(++index)+' | bytes='+x.value.length+' | total='+total+' | gap='+diagTime(performance.now()-last)+' | from headers/start '+diagTime(performance.now()-request.started));
+              last=performance.now();
+            }
+            response.diagBinary=join(chunks);
+          }else response.diagBinary=new Uint8Array(await response.arrayBuffer());
+          length=response.diagBinary.byteLength+' bytes';
+        }
         else {response.diagText=await response.text();length=enc.encode(response.diagText).byteLength+' bytes';}
       } else if(response.status===204) length='0 bytes';
       diagTraceEnd(request,'HTTP '+response.status+' | received body '+length);
@@ -3029,9 +3046,58 @@
     if($('diagTraceDetails').open||done)$('diagTrace').textContent=trace;
 
   }
+  var DIAG_VIDEO_BYTES=84187, DIAG_VIDEO_SHA='08a2bcd0f88d1bc2c70820d76beee7531ad5138e23d7e6a9992731ad18e15e43';
+  async function diagVideoHash(data){
+    diagCheck(data.length===DIAG_VIDEO_BYTES,'Video fixture size differs.');
+    diagCheck(crypto.subtle&&typeof crypto.subtle.digest==='function','SHA-256 unavailable in this browser.');
+    var h=new Uint8Array(await crypto.subtle.digest('SHA-256',data));
+    var hex=Array.from(h).map(function(b){return b.toString(16).padStart(2,'0');}).join('');
+    diagTraceEvent(diagTraceRun,'VIDEO INTEGRITY','bytes='+data.length+' | SHA-256='+hex+' | expected='+DIAG_VIDEO_SHA);
+    diagCheck(hex===DIAG_VIDEO_SHA,'Video fixture SHA-256 did not match.');
+  }
+  async function diagVideoPlayback(data,signal,label){
+    var el=diagnosticElement('video',''), url=URL.createObjectURL(new Blob([data],{type:'video/webm'})), begin=performance.now(), frames=0, callback=null;
+    el.muted=true;el.playsInline=true;el.preload='auto';
+    el.style.cssText='position:fixed;right:14px;bottom:14px;width:160px;height:90px;z-index:9999;background:#000;pointer-events:none';
+    var trace=diagTraceRun;
+    function ranges(r){var a=[];for(var i=0;i<r.length;i++)a.push(r.start(i).toFixed(3)+'–'+r.end(i).toFixed(3));return a.join(',')||'none';}
+    function report(event){
+      var q=el.getVideoPlaybackQuality?el.getVideoPlaybackQuality():null;
+      diagTraceEvent(trace,'VIDEO '+label+' '+event,'elapsed='+diagTime(performance.now()-begin)+' | currentTime='+el.currentTime.toFixed(3)+' | duration='+el.duration+' | readyState='+el.readyState+' | networkState='+el.networkState+' | dimensions='+el.videoWidth+'x'+el.videoHeight+' | buffered='+ranges(el.buffered)+' | seekable='+ranges(el.seekable)+' | paused='+el.paused+' | ended='+el.ended+(q?' | frames='+q.totalVideoFrames+' dropped='+q.droppedVideoFrames:'')+(el.error?' | mediaErrorCode='+el.error.code:''));
+    }
+    var events=['loadstart','progress','loadedmetadata','loadeddata','canplay','playing','waiting','stalled','suspend','seeking','seeked','timeupdate','ended','error'];
+    events.forEach(function(e){el.addEventListener(e,function(){report(e);});});
+    function waitEvent(type,ms){
+      return new Promise(function(resolve,reject){
+        var timer, done=false;
+        function finish(e){if(done)return;done=true;clearTimeout(timer);el.removeEventListener(type,ok);el.removeEventListener('error',fail);signal.removeEventListener('abort',abort);e?reject(e):resolve();}
+        function ok(){finish();}function fail(){finish(diagError('Video error '+(el.error?el.error.code:'unknown')+'.'));}function abort(){finish(new DOMException('Cancelled','AbortError'));}
+        el.addEventListener(type,ok,{once:true});el.addEventListener('error',fail,{once:true});signal.addEventListener('abort',abort,{once:true});
+        timer=setTimeout(function(){finish(diagError('Timed out waiting for video '+type+'.'));},ms);if(signal.aborted)abort();
+      });
+    }
+    try{
+      var support=el.canPlayType('video/webm; codecs="vp8"');
+      diagTraceEvent(trace,'VIDEO '+label+' CAPABILITIES','VP8='+JSON.stringify(support)+' | MP4/H264='+JSON.stringify(el.canPlayType('video/mp4; codecs="avc1.42E01E"'))+' | requestVideoFrameCallback='+typeof el.requestVideoFrameCallback+' | MediaSource VP8='+(typeof MediaSource!=='undefined'&&MediaSource.isTypeSupported('video/webm; codecs="vp8"'))+' | visibility='+document.visibilityState);
+      diagCheck(!!support,'Browser reports no support for VP8 WebM.');
+      $('diagPage').appendChild(el);
+      var metadata=waitEvent('loadedmetadata',6000);el.src=url;await metadata;
+      diagCheck(el.videoWidth===320&&el.videoHeight===180&&el.duration>=2.8&&el.duration<=3.2,'Video metadata differs from the fixed fixture.');
+      if(typeof el.requestVideoFrameCallback==='function'){
+        function onFrame(now,m){frames++;if(frames<=4||frames%12===0)diagTraceEvent(trace,'VIDEO '+label+' FRAME','frame='+frames+' | mediaTime='+m.mediaTime.toFixed(3)+' | presentedFrames='+m.presentedFrames+' | processingDuration='+m.processingDuration+' | expectedDisplayTime delta='+(m.expectedDisplayTime-now).toFixed(1)+' ms');callback=el.requestVideoFrameCallback(onFrame);}
+        callback=el.requestVideoFrameCallback(onFrame);
+      }
+      var ended=waitEvent('ended',8000);try{await el.play();}catch(e){diagTraceException(trace,'VIDEO '+label+' PLAY ERROR',e);ended.catch(function(){});throw diagError('Browser did not permit muted video playback.');}
+      await ended;diagCheck(el.currentTime>=2.8,'Video did not advance to the end.');
+      var q=el.getVideoPlaybackQuality?el.getVideoPlaybackQuality():null;report('COMPLETE');
+      var seek=waitEvent('seeked',4000);el.currentTime=1.5;await seek;diagCheck(Math.abs(el.currentTime-1.5)<0.15,'Video seek did not reach target.');report('SEEK VERIFIED');
+      return '320×180 · 3 s VP8 · playback and seek passed · '+(q?q.totalVideoFrames+' decoded/presented frames, '+q.droppedVideoFrames+' dropped':frames+' frame callbacks');
+    }finally{if(callback!==null&&el.cancelVideoFrameCallback)el.cancelVideoFrameCallback(callback);el.pause();el.removeAttribute('src');el.load();el.remove();URL.revokeObjectURL(url);}
+  }
+
   async function runDiagnostics(){
     if(diagnosticsRun)return;
-    var ac=new AbortController(),start=performance.now(),channel=null,fixtures=false,meta=null,ticker,overall;
+    var ac=new AbortController(),start=performance.now(),channel=null,fixtures=false,meta=null,ticker,overall,videoData=null;
     diagnosticsRun=ac;setupDiagnosticRows();$('diagHeadline').textContent='Running diagnostics…';
     diagTraceRun={start:start,lines:[],dropped:0,requests:0,channels:0,secrets:[],finished:false};
     $('diagTrace').textContent='Starting trace…';
@@ -3100,6 +3166,25 @@
         $('diagEnvironment').textContent+=' · '+diagProtocol(hop)+' / relay HTTP/'+(meta.relayHttpVersion||'unknown');
         return text;
       });
+      var videoURL=SERVER+'/transport-check?diag=1&video=1';
+      var videoSkip=meta&&meta.videoProbe?null:'Relay did not advertise the fixed video fixture.';
+      await step('video-http',async function(){
+        var t=performance.now(),r=await diagFetch(videoURL,{readBinary:true,traceBinary:true},ac.signal,8000);diagStatus(r);
+        diagCheck(/^video\/webm/i.test(r.headers.get('content-type')||''),'Unexpected video MIME type.');
+        await diagVideoHash(r.diagBinary);videoData=r.diagBinary;
+        return videoData.length+' bytes · SHA-256 exact · '+diagTime(performance.now()-t)+' · independent finite fixture, not the browsing tunnel';
+      },videoSkip);
+      await step('video-range',async function(){
+        var head=await diagFetch(videoURL,{method:'HEAD'},ac.signal,6000);
+        diagCheck(head.status===200&&+head.headers.get('content-length')===DIAG_VIDEO_BYTES,'HEAD length did not match.');
+        var r=await diagFetch(videoURL,{headers:{Range:'bytes=0-4095'},readBinary:true,traceBinary:true},ac.signal,6000);
+        diagCheck(r.status===206&&r.headers.get('content-range')==='bytes 0-4095/'+DIAG_VIDEO_BYTES&&r.diagBinary.length===4096,'Byte-range status, size or Content-Range did not match.');
+        if(videoData)diagCheck(diagEqual(r.diagBinary,videoData.subarray(0,4096)),'Video range bytes differ.');
+        var bad=await diagFetch(videoURL,{headers:{Range:'bytes=999999-1000000'},readBinary:true},ac.signal,6000);
+        diagCheck(bad.status===416&&bad.headers.get('content-range')==='bytes */'+DIAG_VIDEO_BYTES,'Invalid range was not rejected with HTTP 416.');
+        return 'HEAD size verified · 206 partial response · 416 invalid range verified'+(videoData?' · exact bytes':'');
+      },videoSkip);
+      await step('video-play',async function(){return diagVideoPlayback(videoData,ac.signal,'FINITE');},videoData?null:'No verified finite video fixture.');
       await step('down',async function(){
         var failures=[],r;
         for(var attempt=0;attempt<2&&!ac.signal.aborted;attempt++){
@@ -3154,6 +3239,12 @@
         var unpacked=await inflate(r.body,'gzip');diagCheck(diagEqual(unpacked,diagBytes(262144)),'Decompressed bytes did not match.');
         return r.bytes+' compressed bytes → 262144 verified bytes · '+Math.round((1-r.bytes/262144)*100)+'% smaller';
       },needFixture()||(typeof DecompressionStream!=='function'?'Browser does not support decompression streams.':null));
+      await step('video-octet',async function(){
+        var r=(await channel.requests([{url:fixture+'/video'}])).items[0];
+        diagCheck(!r.error&&r.status===200&&/^video\/webm/i.test(r.headers.get('content-type')||''),'Octet video response did not match.');
+        await diagVideoHash(r.body);
+        return r.bytes+' bytes · framed transfer '+diagTime(r.elapsed)+' · '+await diagVideoPlayback(r.body,ac.signal,'OCTET');
+      },needFixture()||videoSkip);
       await step('multi',async function(){
         var specs=[1,2,3,4].map(function(n){return {url:fixture+'/delay/'+n};}),r=await channel.requests(specs,true);
         diagCheck(r.items.every(function(x,i){return !x.error&&x.status===200&&dec.decode(x.body)==='fixture-'+(i+1);}), 'Responses did not map to the correct request IDs.');
