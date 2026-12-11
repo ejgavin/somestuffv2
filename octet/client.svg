@@ -796,7 +796,7 @@
     }
 
     // ---- javascript: make the site see its own location, not about:srcdoc ----
-    var RULE1 = /\b(?:window|self|globalThis|document|top|parent|frames)\s*\.\s*location\b(?!\s*\()/g;
+    var RULE1 = /\b(?:window|self|globalThis|document|top|parent|frames)\s*\.\s*location\b(?!\s*\()/g;   // (optional chaining is handled by RULE_WINDOW_READ)
     var RULE2 = /(?<![\w$.])location(?![\w$])(?!\s*[:(])/g;
     // Routers often read location through a variable that references the
     // current window (e.g. document.defaultView). The native srcdoc pathname
@@ -804,7 +804,7 @@
     // Also handle window references exported through objects/modules. Only rewrite
     // reads, not assignment targets or calls, and let ordinary objects retain
     // their own location properties.
-    var RULE_WINDOW_READ = /(?<![\w$.?])([A-Za-z_$][\w$]*(?:\s*\.\s*[A-Za-z_$][\w$]*)*?)\s*\.\s*location\b(?=\s*(?:\.\s*(?:href|origin|pathname|search|hash|hostname|host|port|protocol|assign|replace|reload)\b|[;,}:)\]]|$))/g;
+    var RULE_WINDOW_READ = /(?<![\w$.?])([A-Za-z_$][\w$]*(?:\s*\??\.\s*[A-Za-z_$][\w$]*)*?)\s*\??\.\s*location\b(?=\s*(?:\??\.\s*(?:href|origin|pathname|search|hash|hostname|host|port|protocol|assign|replace|reload)\b|[;,}:)\]]|$))/g;
     // Libraries sometimes create a blank iframe solely to capture history
     // methods. Preserve genuine cross-frame checks, but allow the isolated
     // page's own history facade as a fallback for its blank helper frames.
@@ -1063,7 +1063,7 @@
       }
       if (source && !reportedFrameErrors.has(source)) {
         reportedFrameErrors.add(source);
-        console.warn('[relay] Frame access blocked in script: ' + source);
+        console.warn('[relay] Frame access blocked in script: ' + source + '\n' + String(reason.stack || '').split('\n').slice(0, 6).join('\n'));
       }
     }
     // A blocked CAPTCHA frame requires the original website context.
@@ -1175,7 +1175,7 @@
     try { Object.defineProperty(window, '__rl', { configurable: true, get: function () { return loc; }, set: function (v) { go(v); } }); } catch (e) {}
     // Only the current window is virtualized. Other windows and ordinary
     // application objects keep their native behavior and security checks.
-    window.__relayLocationOf = function (obj) { return obj === window || obj === document || obj === P || obj === window.top ? loc : obj.location; };
+    window.__relayLocationOf = function (obj) { return obj == null ? undefined : obj === window || obj === document || obj === P || obj === window.top ? loc : obj.location; };
     window.__relayFrameHistory = function (el) {
       if (!el) return undefined;
       var child = el.contentWindow;
@@ -1687,69 +1687,6 @@
       } catch (_) {}
     });
 
-    // ---- scripts that arrive as data ----
-    // duck.ai hands out its browser check as base64 JavaScript in the x-vqd-hash-1 response header and
-    // the page runs it at runtime, so the script rewriter never sees it. Left alone it reads the real
-    // top window (a different origin from this sandbox) and throws. Rewriting its text is not enough
-    // (the property names can be built at runtime), so it is also run with window, self, top, parent,
-    // globalThis, frames and this all pointing at a view of this page whose location is the site's own.
-    // The view mirrors every property of the real window (built fresh each time, so globals the site
-    // added are included) and overrides the handful that would reveal the sandbox.
-    function makeView() {
-      var v = {}, o = window;
-      while (o && o !== Object.prototype) {
-        Object.getOwnPropertyNames(o).forEach(function (k) {
-          if (Object.prototype.hasOwnProperty.call(v, k)) return;
-          try {
-            Object.defineProperty(v, k, {
-              configurable: true, enumerable: true,
-              get: function () { var x = window[k]; return typeof x === 'function' && /^[a-z]/.test(k) ? x.bind(window) : x; },
-              set: function (x) { window[k] = x; }
-            });
-          } catch (e) {}
-        });
-        o = Object.getPrototypeOf(o);
-      }
-      ['top', 'parent', 'self', 'window', 'globalThis', 'frames'].forEach(function (k) {
-        Object.defineProperty(v, k, { configurable: true, enumerable: true, get: function () { return v; } });
-      });
-      Object.defineProperty(v, 'location', { configurable: true, enumerable: true, get: function () { return loc; }, set: function (x) { go(x); } });
-      return v;
-    }
-    var CHALLENGE_HEADER = /^x-vqd-hash-\d+$/i;
-    function fixChallenge(value) {
-      try {
-        var raw = atob(value), bytes = new Uint8Array(raw.length);
-        for (var i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
-        var code = new TextDecoder().decode(bytes);
-        console.info('[relay] challenge source (' + code.length + ' chars):\n' + code);
-        try { Object.defineProperty(window, '__rlView', { configurable: true, value: makeView() }); } catch (e) {}
-        var fixed = '(function (window, self, top, parent, globalThis, frames) { return eval(' + JSON.stringify(tools.rewriteLoc(code)) +
-          '); }).call(__rlView, __rlView, __rlView, __rlView, __rlView, __rlView, __rlView)';
-        var out = new TextEncoder().encode(fixed), bin = '';
-        for (var j = 0; j < out.length; j += 8192) bin += String.fromCharCode.apply(null, out.subarray(j, j + 8192));
-        return btoa(bin);
-      } catch (e) { return value; }
-    }
-    function fixHeaders(list) {
-      return list.map(function (h) { return CHALLENGE_HEADER.test(h[0]) ? [h[0], fixChallenge(h[1])] : h; });
-    }
-    // new Function(...) bodies get the same treatment (eval is left alone: replacing it would turn
-    // every direct eval in a site into an indirect one and change which variables it can see)
-    (function () {
-      var RealFunction = window.Function;
-      var Wrapped = function Function() {
-        var args = Array.prototype.slice.call(arguments), last = args.length - 1;
-        if (last >= 0 && typeof args[last] === 'string' && args[last].indexOf('location') >= 0) args[last] = tools.rewriteLoc(args[last]);
-        return RealFunction.apply(this, args);
-      };
-      try {
-        Wrapped.prototype = RealFunction.prototype;
-        Object.defineProperty(RealFunction.prototype, 'constructor', { value: Wrapped, writable: true, configurable: true });
-        window.Function = Wrapped;
-      } catch (e) {}
-    })();
-
     // ---- fetch ----
     async function bodyOf(src, headers) {
       var r = new Response(src), buf = await r.arrayBuffer();
@@ -1772,7 +1709,7 @@
       }
       var out = await remote(url, method, headers, body, 'empty');
       var empty = [101, 204, 205, 304].indexOf(out.status) >= 0;
-      return new Response(empty ? null : out.body, { status: out.status, headers: fixHeaders(out.headers) });
+      return new Response(empty ? null : out.body, { status: out.status, headers: out.headers });
     };
 
     // ---- XMLHttpRequest (async only) ----
@@ -1803,7 +1740,7 @@
             if (body != null && self._m !== 'GET' && self._m !== 'HEAD') buf = await bodyOf(body, self._h);
             var out = await remote(self._u, self._m, self._h, buf, 'empty');
             if (self._ab) return;
-            self.status = out.status; self.responseURL = self._u; self._rh = new Headers(fixHeaders(out.headers));
+            self.status = out.status; self.responseURL = self._u; self._rh = new Headers(out.headers);
             self._n = out.body.byteLength;
             self._state(2); self._state(3);
             var rt = self.responseType;
