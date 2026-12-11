@@ -1690,18 +1690,42 @@
     // ---- scripts that arrive as data ----
     // duck.ai hands out its browser check as base64 JavaScript in the x-vqd-hash-1 response header and
     // the page runs it at runtime, so the script rewriter never sees it. Left alone it reads the real
-    // top window (a different origin from this sandbox) and throws. It gets the same location handling
-    // as every other script before the page receives it.
+    // top window (a different origin from this sandbox) and throws. Rewriting its text is not enough
+    // (the property names can be built at runtime), so it is also run with window, self, top, parent,
+    // globalThis, frames and this all pointing at a view of this page whose location is the site's own.
+    // The view mirrors every property of the real window (built fresh each time, so globals the site
+    // added are included) and overrides the handful that would reveal the sandbox.
+    function makeView() {
+      var v = {}, o = window;
+      while (o && o !== Object.prototype) {
+        Object.getOwnPropertyNames(o).forEach(function (k) {
+          if (Object.prototype.hasOwnProperty.call(v, k)) return;
+          try {
+            Object.defineProperty(v, k, {
+              configurable: true, enumerable: true,
+              get: function () { var x = window[k]; return typeof x === 'function' && /^[a-z]/.test(k) ? x.bind(window) : x; },
+              set: function (x) { window[k] = x; }
+            });
+          } catch (e) {}
+        });
+        o = Object.getPrototypeOf(o);
+      }
+      ['top', 'parent', 'self', 'window', 'globalThis', 'frames'].forEach(function (k) {
+        Object.defineProperty(v, k, { configurable: true, enumerable: true, get: function () { return v; } });
+      });
+      Object.defineProperty(v, 'location', { configurable: true, enumerable: true, get: function () { return loc; }, set: function (x) { go(x); } });
+      return v;
+    }
     var CHALLENGE_HEADER = /^x-vqd-hash-\d+$/i;
     function fixChallenge(value) {
       try {
         var raw = atob(value), bytes = new Uint8Array(raw.length);
         for (var i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
         var code = new TextDecoder().decode(bytes);
-        var fixed = tools.rewriteLoc(code);
-        console.info('[relay] challenge script: ' + (fixed === code ? 'no location reads found' : 'location reads rewritten'));
-        console.debug('[relay] challenge source', code);
-        if (fixed === code) return value;
+        console.info('[relay] challenge source (' + code.length + ' chars):\n' + code);
+        try { Object.defineProperty(window, '__rlView', { configurable: true, value: makeView() }); } catch (e) {}
+        var fixed = '(function (window, self, top, parent, globalThis, frames) { return eval(' + JSON.stringify(tools.rewriteLoc(code)) +
+          '); }).call(__rlView, __rlView, __rlView, __rlView, __rlView, __rlView, __rlView)';
         var out = new TextEncoder().encode(fixed), bin = '';
         for (var j = 0; j < out.length; j += 8192) bin += String.fromCharCode.apply(null, out.subarray(j, j + 8192));
         return btoa(bin);
