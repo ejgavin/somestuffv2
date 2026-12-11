@@ -22,7 +22,10 @@
         <button data-view="favorites">Favorites <b id="favoriteCount"></b></button>
         <button data-view="recent">Recently played</button>
       </nav>
-      <button class="surprise-button" id="surpriseButton">Random game</button>
+      <div class="header-actions">
+        <button class="save-transfer-button" id="saveTransferOpen" type="button">Save data</button>
+        <button class="surprise-button" id="surpriseButton">Random game</button>
+      </div>
     </header>
 
     <main id="content">
@@ -74,7 +77,24 @@
     </main>
   </div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <dialog class="save-transfer-dialog" id="saveTransferDialog" aria-labelledby="saveTransferTitle">
+    <div class="save-transfer-heading">
+      <div>
+        <span class="save-transfer-kicker">GAMES</span>
+        <h2 id="saveTransferTitle">Save data</h2>
+      </div>
+      <button class="save-transfer-close" id="saveTransferClose" type="button" aria-label="Close">×</button>
+    </div>
+    <p class="save-transfer-intro">Move your progress to another browser with one file. Import merges it and overwrites matching saved keys.</p>
+    <div class="save-transfer-actions">
+      <button class="save-transfer-primary" id="saveTransferExport" type="button">Export saves</button>
+      <label class="save-transfer-secondary" for="saveTransferFile">Import saves</label>
+      <input id="saveTransferFile" type="file" accept=".json,application/json" hidden>
+    </div>
+    <p class="save-transfer-note">Includes this site’s local and session storage, readable cookies, IndexedDB, and saved files. The export may contain private browser data, so keep it to yourself. Games loaded from separate sites can’t be accessed here.</p>
+    <p class="save-transfer-status" id="saveTransferStatus" role="status" aria-live="polite"></p>
+  </dialog>
   <script src="./js/gmes-font-obfuscation.js"></script>
-  <script src="./js/gme.js?v=20261210-bowmasters-public-path-2"></script>
+  <script src="./js/gme.js?v=20261210-bowmasters-public-path-save-transfer-1"></script>
 </body>
 </html>

@@ -824,6 +824,107 @@ function setActiveFilter(filter){document.querySelectorAll('.filter-chip[data-fi
 function setActiveView(view){document.querySelectorAll('.primary-nav [data-view]').forEach(button=>button.classList.toggle('active',button.dataset.view===view))}
 function toggleFavorite(url){const saved=favorites(),index=saved.indexOf(url);if(index===-1){saved.push(url);showToast('Added to favorites')}else{saved.splice(index,1);showToast('Removed from favorites')}writeStore(favoritesKey,saved);applyFilters()}
 function addRecent(url){const played=recent().filter(item=>item!==url);played.unshift(url);writeStore(recentKey,played.slice(0,12))}
+const SAVE_TRANSFER_FORMAT='somestuffv2-game-saves';
+function saveTransferRequest(request){return new Promise(function(resolve,reject){request.onsuccess=function(){resolve(request.result)};request.onerror=function(){reject(request.error||new Error('Browser storage request failed'))}})}
+function saveTransferTransaction(transaction){return new Promise(function(resolve,reject){transaction.oncomplete=function(){resolve()};transaction.onerror=function(){reject(transaction.error||new Error('Browser storage transaction failed'))};transaction.onabort=function(){reject(transaction.error||new Error('Browser storage transaction was cancelled'))}})}
+function saveTransferStorageEntries(storage){var values=[];for(var index=0;index<storage.length;index++){var key=storage.key(index);if(key!==null)values.push([key,storage.getItem(key)])}return values}
+function saveTransferCookies(){return String(document.cookie||'').split(/;\s*/).filter(Boolean).map(function(pair){var separator=pair.indexOf('=');return separator<0?[pair,'']:[pair.slice(0,separator),pair.slice(separator+1)]})}
+function saveTransferBytesToBase64(bytes){var binary='';for(var offset=0;offset<bytes.length;offset+=0x8000)binary+=String.fromCharCode.apply(null,bytes.subarray(offset,Math.min(offset+0x8000,bytes.length)));return btoa(binary)}
+function saveTransferBase64ToBytes(value){var binary=atob(value),bytes=new Uint8Array(binary.length);for(var index=0;index<binary.length;index++)bytes[index]=binary.charCodeAt(index);return bytes}
+async function encodeSaveTransferValue(value,state){
+  state=state||{seen:new WeakMap(),nextId:1};
+  if(value===undefined)return{$type:'Undefined'};
+  if(typeof value==='bigint')return{$type:'BigInt',value:value.toString()};
+  if(typeof value==='number'&&!Number.isFinite(value))return{$type:'Number',value:String(value)};
+  if(value===null||typeof value==='string'||typeof value==='number'||typeof value==='boolean')return value;
+  if(typeof value!=='object')throw new Error('Unsupported saved data value');
+  if(state.seen.has(value))return{$ref:state.seen.get(value)};
+  var id=state.nextId++;state.seen.set(value,id);
+  if(value instanceof Date)return{$id:id,$type:'Date',value:value.getTime()};
+  if(value instanceof RegExp)return{$id:id,$type:'RegExp',source:value.source,flags:value.flags};
+  if(typeof Blob!=='undefined'&&value instanceof Blob){var file=typeof File!=='undefined'&&value instanceof File,blobBytes=new Uint8Array(await value.arrayBuffer());return{$id:id,$type:file?'File':'Blob',name:file?value.name:'',lastModified:file?value.lastModified:0,mime:value.type,data:saveTransferBytesToBase64(blobBytes)}}
+  if(value instanceof ArrayBuffer)return{$id:id,$type:'ArrayBuffer',data:saveTransferBytesToBase64(new Uint8Array(value))};
+  if(ArrayBuffer.isView(value))return{$id:id,$type:'TypedArray',constructor:value.constructor.name,data:saveTransferBytesToBase64(new Uint8Array(value.buffer,value.byteOffset,value.byteLength))};
+  if(Array.isArray(value)){var array=[];for(var item of value)array.push(await encodeSaveTransferValue(item,state));return{$id:id,$type:'Array',value:array}}
+  if(value instanceof Map){var entries=[];for(var entry of value.entries())entries.push([await encodeSaveTransferValue(entry[0],state),await encodeSaveTransferValue(entry[1],state)]);return{$id:id,$type:'Map',value:entries}}
+  if(value instanceof Set){var values=[];for(var member of value.values())values.push(await encodeSaveTransferValue(member,state));return{$id:id,$type:'Set',value:values}}
+  var properties={};for(var key of Object.keys(value))Object.defineProperty(properties,key,{value:await encodeSaveTransferValue(value[key],state),enumerable:true,writable:true,configurable:true});
+  return{$id:id,$type:'Object',value:properties};
+}
+function decodeSaveTransferValue(value,references){
+  if(value===null||typeof value!=='object')return value;
+  if(Object.prototype.hasOwnProperty.call(value,'$ref')){if(!references.has(value.$ref))throw new Error('Save file contains an invalid object reference');return references.get(value.$ref)}
+  var type=value.$type;if(!type)return value;
+  if(type==='Undefined')return undefined;
+  if(type==='BigInt')return BigInt(value.value);
+  if(type==='Number')return value.value==='NaN'?NaN:value.value==='Infinity'?Infinity:-Infinity;
+  var result,id=value.$id;
+  if(type==='Array'){result=[];references.set(id,result);value.value.forEach(function(item){result.push(decodeSaveTransferValue(item,references))});return result}
+  if(type==='Object'){result={};references.set(id,result);Object.keys(value.value||{}).forEach(function(key){Object.defineProperty(result,key,{value:decodeSaveTransferValue(value.value[key],references),enumerable:true,writable:true,configurable:true})});return result}
+  if(type==='Map'){result=new Map();references.set(id,result);value.value.forEach(function(entry){result.set(decodeSaveTransferValue(entry[0],references),decodeSaveTransferValue(entry[1],references))});return result}
+  if(type==='Set'){result=new Set();references.set(id,result);value.value.forEach(function(item){result.add(decodeSaveTransferValue(item,references))});return result}
+  if(type==='Date')result=new Date(value.value);
+  else if(type==='RegExp')result=new RegExp(value.source,value.flags);
+  else if(type==='ArrayBuffer')result=saveTransferBase64ToBytes(value.data).buffer;
+  else if(type==='TypedArray'){var bytes=saveTransferBase64ToBytes(value.data),buffer=bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength),constructors={Int8Array:Int8Array,Uint8Array:Uint8Array,Uint8ClampedArray:Uint8ClampedArray,Int16Array:Int16Array,Uint16Array:Uint16Array,Int32Array:Int32Array,Uint32Array:Uint32Array,Float32Array:Float32Array,Float64Array:Float64Array,DataView:DataView};if(typeof BigInt64Array!=='undefined')constructors.BigInt64Array=BigInt64Array;if(typeof BigUint64Array!=='undefined')constructors.BigUint64Array=BigUint64Array;var Constructor=constructors[value.constructor];if(!Constructor)throw new Error('Save file uses an unsupported binary value');result=value.constructor==='DataView'?new Constructor(buffer):new Constructor(buffer)}
+  else if(type==='Blob'||type==='File'){var blob=saveTransferBase64ToBytes(value.data),content=new Blob([blob],{type:value.mime||''});result=type==='File'&&typeof File!=='undefined'?new File([content],value.name||'save', {type:value.mime||'',lastModified:value.lastModified||0}):content}
+  else throw new Error('Save file contains an unsupported value type');
+  if(id!==undefined)references.set(id,result);
+  return result;
+}
+function openSaveTransferDatabase(name,version,onUpgrade){return new Promise(function(resolve,reject){var request;try{request=version?indexedDB.open(name,version):indexedDB.open(name)}catch(error){reject(error);return}request.onupgradeneeded=function(){if(onUpgrade)try{onUpgrade(request.result,request.transaction)}catch(error){request.__saveTransferError=error;try{request.transaction.abort()}catch(abortError){}}};request.onsuccess=function(){resolve(request.result)};request.onerror=function(){reject(request.__saveTransferError||request.error||new Error('Could not open saved game database'))};request.onblocked=function(){reject(new Error('A saved game database is open in another tab'))}})}
+async function exportSaveTransferDatabases(warnings){
+  if(!indexedDB||typeof indexedDB.databases!=='function'){warnings.push('This browser cannot list IndexedDB databases.');return[]}
+  var databaseList=await indexedDB.databases(),output=[];
+  for(var info of databaseList){if(!info.name)continue;var db;try{db=await openSaveTransferDatabase(info.name)}catch(error){warnings.push('Skipped database '+info.name+': '+String(error.message||error));continue}
+    try{var stores=[];for(var storeName of Array.from(db.objectStoreNames)){var transaction=db.transaction(storeName,'readonly'),store=transaction.objectStore(storeName),keyPath=store.keyPath,autoIncrement=store.autoIncrement,indexes=Array.from(store.indexNames).map(function(indexName){var indexStore=store.index(indexName);return{name:indexName,keyPath:indexStore.keyPath,unique:indexStore.unique,multiEntry:indexStore.multiEntry}}),keysPromise=saveTransferRequest(store.getAllKeys()),recordsPromise=saveTransferRequest(store.getAll()),keys=await keysPromise,records=await recordsPromise,encoded=[];for(var index=0;index<records.length;index++)encoded.push({key:await encodeSaveTransferValue(keys[index]),value:await encodeSaveTransferValue(records[index])});stores.push({name:storeName,keyPath:keyPath,autoIncrement:autoIncrement,indexes:indexes,records:encoded})}output.push({name:db.name,version:db.version,stores:stores})}
+    catch(error){warnings.push('Could not read database '+info.name+': '+String(error.message||error))}
+    finally{db.close()}
+  }
+  return output;
+}
+async function exportSaveTransferOpfs(warnings){
+  if(!navigator.storage||typeof navigator.storage.getDirectory!=='function'){warnings.push('This browser does not support saved-file storage.');return null}
+  async function readDirectory(directory){var entries=[];for await(var pair of directory.entries()){var name=pair[0],handle=pair[1];if(handle.kind==='directory')entries.push({name:name,kind:'directory',entries:await readDirectory(handle)});else{var file=await handle.getFile(),bytes=new Uint8Array(await file.arrayBuffer());entries.push({name:name,kind:'file',mime:file.type,data:saveTransferBytesToBase64(bytes)})}}return entries}
+  try{return await readDirectory(await navigator.storage.getDirectory())}catch(error){warnings.push('Could not read saved files: '+String(error.message||error));return null}
+}
+async function createSaveTransferPackage(){var warnings=[],localStorageValues=[],sessionStorageValues=[],cookies=[];try{localStorageValues=saveTransferStorageEntries(localStorage)}catch(error){warnings.push('Could not read local storage.')}try{sessionStorageValues=saveTransferStorageEntries(sessionStorage)}catch(error){warnings.push('Could not read session storage.')}try{cookies=saveTransferCookies()}catch(error){warnings.push('Could not read cookies.')};var databases=[];try{databases=await exportSaveTransferDatabases(warnings)}catch(error){warnings.push('Could not read IndexedDB: '+String(error.message||error))}var opfs=await exportSaveTransferOpfs(warnings);return{format:SAVE_TRANSFER_FORMAT,version:1,exportedAt:new Date().toISOString(),origin:location.origin,storage:{localStorage:localStorageValues,sessionStorage:sessionStorageValues,cookies:cookies,indexedDB:databases,opfs:opfs},warnings:warnings}}
+function saveTransferSafeName(value){return typeof value==='string'&&value.length>0&&value.length<=200&&!/[\\/\u0000]/.test(value)&&value!=='.'&&value!=='..'}
+async function importSaveTransferDatabase(databaseDump){
+  if(!databaseDump||!saveTransferSafeName(databaseDump.name)||!Array.isArray(databaseDump.stores))throw new Error('Invalid IndexedDB entry in save file');
+  var current=[];try{if(typeof indexedDB.databases==='function')current=await indexedDB.databases()}catch(error){}
+  var existing=current.find(function(database){return database.name===databaseDump.name}),upgrade=!existing||Number(existing.version)<Number(databaseDump.version||1),schemaError='';
+  var db=await openSaveTransferDatabase(databaseDump.name,upgrade?Math.max(1,Number(databaseDump.version)||1):undefined,upgrade?function(upgradeDb,transaction){for(var storeDump of databaseDump.stores){if(!saveTransferSafeName(storeDump.name))throw new Error('Invalid object store name');var store;if(upgradeDb.objectStoreNames.contains(storeDump.name)){store=transaction.objectStore(storeDump.name);if(JSON.stringify(store.keyPath)!==JSON.stringify(storeDump.keyPath))schemaError='Object store '+storeDump.name+' has a different key format'}else{var options={autoIncrement:!!storeDump.autoIncrement};if(storeDump.keyPath!==null&&storeDump.keyPath!==undefined)options.keyPath=storeDump.keyPath;store=upgradeDb.createObjectStore(storeDump.name,options)}for(var indexDump of storeDump.indexes||[]){if(!saveTransferSafeName(indexDump.name)||store.indexNames.contains(indexDump.name))continue;store.createIndex(indexDump.name,indexDump.keyPath,{unique:!!indexDump.unique,multiEntry:!!indexDump.multiEntry})}}}:null);
+  var count=0;try{for(var storeDump of databaseDump.stores){if(schemaError)throw new Error(schemaError);if(!db.objectStoreNames.contains(storeDump.name))throw new Error('Object store '+storeDump.name+' is missing in this browser');var existingStore=db.transaction(storeDump.name,'readonly').objectStore(storeDump.name);if(JSON.stringify(existingStore.keyPath)!==JSON.stringify(storeDump.keyPath))throw new Error('Object store '+storeDump.name+' has a different key format');var prepared=[];for(var record of storeDump.records||[])prepared.push({key:decodeSaveTransferValue(record.key,new Map()),value:decodeSaveTransferValue(record.value,new Map())});var transaction=db.transaction(storeDump.name,'readwrite'),objectStore=transaction.objectStore(storeDump.name),done=saveTransferTransaction(transaction);for(var item of prepared){if(objectStore.keyPath===null)objectStore.put(item.value,item.key);else objectStore.put(item.value);count++}await done}}finally{db.close()}
+  return count;
+}
+async function importSaveTransferOpfs(entries,warnings){
+  if(!Array.isArray(entries))return 0;
+  if(!navigator.storage||typeof navigator.storage.getDirectory!=='function'){warnings.push('This browser cannot restore saved files.');return 0}
+  async function writeDirectory(directory,children){var count=0;for(var entry of children){if(!saveTransferSafeName(entry.name))throw new Error('Invalid saved-file path in import');if(entry.kind==='directory'){var child=await directory.getDirectoryHandle(entry.name,{create:true});count+=await writeDirectory(child,entry.entries||[])}else if(entry.kind==='file'){var file=await directory.getFileHandle(entry.name,{create:true}),writer=await file.createWritable();await writer.write(saveTransferBase64ToBytes(entry.data||''));await writer.close();count++}}return count}
+  try{return await writeDirectory(await navigator.storage.getDirectory(),entries)}catch(error){warnings.push('Some saved files could not be imported: '+String(error.message||error));return 0}
+}
+async function applySaveTransferPackage(data){
+  if(!data||data.format!==SAVE_TRANSFER_FORMAT||data.version!==1||!data.storage)throw new Error('That file is not a supported somestuffv2 Games save export');
+  var warnings=[],storage=data.storage,stats={local:0,session:0,cookies:0,databases:0,records:0,files:0};
+  if(Array.isArray(data.warnings))data.warnings.forEach(function(warning){warnings.push('Export note: '+String(warning))});
+  function restorePairs(target,items,label){if(!Array.isArray(items))return;for(var item of items){if(!Array.isArray(item)||typeof item[0]!=='string'||item[1]===null||item[1]===undefined)continue;try{target.setItem(item[0],String(item[1]));stats[label]++}catch(error){warnings.push('Some '+label+' values could not be restored.')}}}
+  try{restorePairs(localStorage,storage.localStorage,'local')}catch(error){warnings.push('Local storage could not be restored.')}
+  try{restorePairs(sessionStorage,storage.sessionStorage,'session')}catch(error){warnings.push('Session storage could not be restored.')}
+  try{for(var cookie of storage.cookies||[]){if(!Array.isArray(cookie)||typeof cookie[0]!=='string'||!/^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/.test(cookie[0]))continue;var cookieValue=String(cookie[1]||'');if(/[;\r\n]/.test(cookieValue))continue;document.cookie=cookie[0]+'='+cookieValue+'; path=/; SameSite=Lax'+(location.protocol==='https:'?'; Secure':'');stats.cookies++}}catch(error){warnings.push('Some cookies could not be restored.')}
+  for(var database of storage.indexedDB||[]){try{stats.records+=await importSaveTransferDatabase(database);stats.databases++}catch(error){warnings.push('Could not restore database '+String(database&&database.name||'unknown')+': '+String(error.message||error))}}
+  stats.files=await importSaveTransferOpfs(storage.opfs,warnings);
+  return{stats:stats,warnings:warnings};
+}
+function setupSaveTransfer(){
+  var dialog=$('#saveTransferDialog'),status=$('#saveTransferStatus'),fileInput=$('#saveTransferFile'),exportButton=$('#saveTransferExport');
+  if(!dialog||!status||!fileInput||!exportButton)return;
+  $('#saveTransferOpen').addEventListener('click',function(){status.textContent='';dialog.showModal()});
+  $('#saveTransferClose').addEventListener('click',function(){dialog.close()});
+  dialog.addEventListener('click',function(event){if(event.target===dialog)dialog.close()});
+  exportButton.addEventListener('click',async function(){exportButton.disabled=true;status.textContent='Collecting saved data…';try{var save=await createSaveTransferPackage(),blob=new Blob([JSON.stringify(save,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),link=document.createElement('a'),date=new Date().toISOString().slice(0,10);link.href=url;link.download='somestuffv2-games-saves-'+date+'.json';document.body.appendChild(link);link.click();link.remove();setTimeout(function(){URL.revokeObjectURL(url)},60000);status.textContent='Export downloaded.'+(save.warnings.length?' Some browser storage could not be included.':'')}catch(error){status.textContent='Export failed: '+String(error.message||error)}finally{exportButton.disabled=false}});
+  fileInput.addEventListener('change',async function(){var file=fileInput.files&&fileInput.files[0];if(!file)return;status.textContent='Importing saved data…';try{var data=JSON.parse(await file.text()),result=await applySaveTransferPackage(data),stats=result.stats;applyFilters();var summary='Imported '+stats.local+' local and '+stats.session+' session values, '+stats.cookies+' cookies, '+stats.records+' database records, and '+stats.files+' saved files.';if(result.warnings.length)summary+=' Notes: '+result.warnings.join(' ');status.textContent=summary;showToast('Save data imported')}catch(error){status.textContent='Import failed: '+String(error.message||error)}finally{fileInput.value=''}});
+}
 function clearFrame(){const frame=$('#fr');frame.onload=null;frame.onerror=null;releaseGameDocumentUrls(frame);frame.removeAttribute('srcdoc');frame.src='about:blank'}
 async function loadGameDocument(game){
   const frame=$('#fr');
@@ -1082,3 +1183,4 @@ async function runGameAudit(games=state.games,options){
 }
 
 document.addEventListener('DOMContentLoaded',()=>{loadGames();if(new URLSearchParams(location.search).get('auditView')==='saved')showSavedAudit();$('#hinput').addEventListener('input',event=>{state.query=event.target.value;applyFilters()});document.querySelectorAll('.filter-chip[data-filter]').forEach(button=>button.addEventListener('click',()=>{state.view='home';state.filter=button.dataset.filter;setActiveView('home');setActiveFilter(state.filter);updateSection();applyFilters()}));document.querySelectorAll('.primary-nav [data-view]').forEach(button=>button.addEventListener('click',()=>updateView(button.dataset.view)));$('#homeLink').onclick=event=>{event.preventDefault();closeGame();updateView('home')};$('#viewerBack').onclick=closeGame;$('#viewerRefresh').onclick=()=>state.current&&loadGameDocument(state.current);$('#viewerFull').onclick=()=>setImmersiveMode(!$('#fw').classList.contains('immersive'));$('#viewerExitImmersive').onclick=()=>setImmersiveMode(false);$('#frame-retry').onclick=()=>state.current&&loadGameDocument(state.current);$('#surpriseButton').onclick=()=>{const pool=state.filtered.length?state.filtered:state.games;if(pool.length)playGame(pool[Math.floor(Math.random()*pool.length)])};document.addEventListener('keydown',event=>{if(event.key==='Escape'&&state.current){if($('#fw').classList.contains('immersive'))setImmersiveMode(false);else closeGame()}if(event.key==='/'&&document.activeElement!==$('#hinput')){event.preventDefault();$('#hinput').focus()}})});
+document.addEventListener('DOMContentLoaded',setupSaveTransfer);

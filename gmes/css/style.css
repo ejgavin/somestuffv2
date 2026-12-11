@@ -102,6 +102,10 @@ a:focus-visible,
   transition: background var(--ease), border-color var(--ease), transform var(--ease);
 }
 .surprise-button:hover { border-color: rgba(169, 200, 223, .5); background: var(--surface-hover); }
+.header-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.header-actions .surprise-button { margin-left: 0; }
+.save-transfer-button { display: inline-flex; min-height: 34px; align-items: center; justify-content: center; padding: 0 12px; border: 1px solid var(--border); border-radius: 5px; background: transparent; color: var(--text-muted); font-size: 11px; font-weight: 550; white-space: nowrap; transition: background var(--ease), border-color var(--ease), color var(--ease); }
+.save-transfer-button:hover { border-color: var(--border-strong); background: var(--surface-raised); color: var(--text); }
 
 #content { position: relative; flex: 1; min-height: 0; overflow: auto; scrollbar-color: #3b4146 transparent; }
 .library-page { width: min(100% - 48px, 1392px); min-height: 100%; margin: 0 auto; padding: 38px 0 64px; }
@@ -208,6 +212,9 @@ h1 { margin: 0; color: #f0f2f3; font-size: clamp(25px, 3vw, 31px); font-weight: 
   .primary-nav button { padding: 0 8px; font-size: 11px; }
   .primary-nav button::after { right: 8px; left: 8px; }
   .surprise-button { min-height: 31px; margin: 0 0 0 auto; padding: 0 10px; }
+  .header-actions { gap: 6px; margin-left: auto; }
+  .header-actions .surprise-button { margin: 0; }
+  .save-transfer-button { min-height: 31px; padding: 0 9px; }
   .library-page { width: calc(100% - 32px); padding-top: 32px; }
   .page-intro { margin-bottom: 23px; }
   .library-tools { align-items: stretch; flex-direction: column; gap: 8px; margin-bottom: 27px; }
@@ -260,3 +267,20 @@ h1 { margin: 0; color: #f0f2f3; font-size: clamp(25px, 3vw, 31px); font-weight: 
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+
+.save-transfer-dialog { width: min(440px, calc(100vw - 32px)); max-width: none; padding: 22px; border: 1px solid var(--border-strong); border-radius: 10px; background: #202327; color: var(--text); box-shadow: 0 24px 80px rgba(0,0,0,.5); }
+.save-transfer-dialog[open] { display: flex; flex-direction: column; gap: 15px; }
+.save-transfer-dialog::backdrop { background: rgba(9,11,13,.72); backdrop-filter: blur(5px); }
+.save-transfer-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.save-transfer-kicker { color: var(--blue-light); font-size: 9px; font-weight: 650; letter-spacing: .13em; }
+.save-transfer-heading h2 { margin: 5px 0 0; color: #f0f2f3; font-size: 21px; font-weight: 600; letter-spacing: -.025em; }
+.save-transfer-close { display: grid; width: 30px; height: 30px; place-items: center; padding: 0; border: 1px solid var(--border); border-radius: 6px; background: transparent; color: var(--text-muted); font-size: 19px; line-height: 1; }
+.save-transfer-close:hover { background: var(--surface-hover); color: var(--text); }
+.save-transfer-intro { margin: -3px 0 0; color: var(--text-muted); font-size: 12px; line-height: 1.5; }
+.save-transfer-actions { display: flex; gap: 8px; }
+.save-transfer-primary,.save-transfer-secondary { display: inline-flex; min-height: 38px; align-items: center; justify-content: center; padding: 0 13px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--surface-raised); color: var(--text); font-size: 11px; font-weight: 550; cursor: pointer; transition: background var(--ease), border-color var(--ease); }
+.save-transfer-primary { border-color: rgba(169,200,223,.42); background: #314252; }
+.save-transfer-primary:hover,.save-transfer-secondary:hover { border-color: var(--blue-light); background: var(--surface-hover); }
+.save-transfer-primary:disabled { cursor: wait; opacity: .65; }
+.save-transfer-note { margin: 0; padding: 10px 11px; border: 1px solid var(--border); border-radius: 6px; background: rgba(255,255,255,.025); color: var(--text-soft); font-size: 10px; line-height: 1.55; }
+.save-transfer-status { min-height: 14px; margin: -4px 0 0; color: var(--blue-light); font-size: 10px; line-height: 1.4; }
