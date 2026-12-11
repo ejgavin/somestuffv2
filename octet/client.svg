@@ -1175,7 +1175,7 @@
     try { Object.defineProperty(window, '__rl', { configurable: true, get: function () { return loc; }, set: function (v) { go(v); } }); } catch (e) {}
     // Only the current window is virtualized. Other windows and ordinary
     // application objects keep their native behavior and security checks.
-    window.__relayLocationOf = function (obj) { return obj === window || obj === document ? loc : obj.location; };
+    window.__relayLocationOf = function (obj) { return obj === window || obj === document || obj === P || obj === window.top ? loc : obj.location; };
     window.__relayFrameHistory = function (el) {
       if (!el) return undefined;
       var child = el.contentWindow;
@@ -1687,6 +1687,45 @@
       } catch (_) {}
     });
 
+    // ---- scripts that arrive as data ----
+    // duck.ai hands out its browser check as base64 JavaScript in the x-vqd-hash-1 response header and
+    // the page runs it at runtime, so the script rewriter never sees it. Left alone it reads the real
+    // top window (a different origin from this sandbox) and throws. It gets the same location handling
+    // as every other script before the page receives it.
+    var CHALLENGE_HEADER = /^x-vqd-hash-\d+$/i;
+    function fixChallenge(value) {
+      try {
+        var raw = atob(value), bytes = new Uint8Array(raw.length);
+        for (var i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+        var code = new TextDecoder().decode(bytes);
+        var fixed = tools.rewriteLoc(code);
+        console.info('[relay] challenge script: ' + (fixed === code ? 'no location reads found' : 'location reads rewritten'));
+        console.debug('[relay] challenge source', code);
+        if (fixed === code) return value;
+        var out = new TextEncoder().encode(fixed), bin = '';
+        for (var j = 0; j < out.length; j += 8192) bin += String.fromCharCode.apply(null, out.subarray(j, j + 8192));
+        return btoa(bin);
+      } catch (e) { return value; }
+    }
+    function fixHeaders(list) {
+      return list.map(function (h) { return CHALLENGE_HEADER.test(h[0]) ? [h[0], fixChallenge(h[1])] : h; });
+    }
+    // new Function(...) bodies get the same treatment (eval is left alone: replacing it would turn
+    // every direct eval in a site into an indirect one and change which variables it can see)
+    (function () {
+      var RealFunction = window.Function;
+      var Wrapped = function Function() {
+        var args = Array.prototype.slice.call(arguments), last = args.length - 1;
+        if (last >= 0 && typeof args[last] === 'string' && args[last].indexOf('location') >= 0) args[last] = tools.rewriteLoc(args[last]);
+        return RealFunction.apply(this, args);
+      };
+      try {
+        Wrapped.prototype = RealFunction.prototype;
+        Object.defineProperty(RealFunction.prototype, 'constructor', { value: Wrapped, writable: true, configurable: true });
+        window.Function = Wrapped;
+      } catch (e) {}
+    })();
+
     // ---- fetch ----
     async function bodyOf(src, headers) {
       var r = new Response(src), buf = await r.arrayBuffer();
@@ -1709,7 +1748,7 @@
       }
       var out = await remote(url, method, headers, body, 'empty');
       var empty = [101, 204, 205, 304].indexOf(out.status) >= 0;
-      return new Response(empty ? null : out.body, { status: out.status, headers: out.headers });
+      return new Response(empty ? null : out.body, { status: out.status, headers: fixHeaders(out.headers) });
     };
 
     // ---- XMLHttpRequest (async only) ----
@@ -1740,7 +1779,7 @@
             if (body != null && self._m !== 'GET' && self._m !== 'HEAD') buf = await bodyOf(body, self._h);
             var out = await remote(self._u, self._m, self._h, buf, 'empty');
             if (self._ab) return;
-            self.status = out.status; self.responseURL = self._u; self._rh = new Headers(out.headers);
+            self.status = out.status; self.responseURL = self._u; self._rh = new Headers(fixHeaders(out.headers));
             self._n = out.body.byteLength;
             self._state(2); self._state(3);
             var rt = self.responseType;
