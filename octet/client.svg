@@ -172,6 +172,7 @@
           <div class="opt"><div>Run site scripts<small>Needed by most modern sites</small></div><label class="switch"><input type="checkbox" id="scripts" checked="checked" /><span></span></label></div>
           <div class="opt"><div>Block ads &amp; trackers<small>Faster pages, fewer stuck loads</small></div><label class="switch"><input type="checkbox" id="blockAds" checked="checked" /><span></span></label></div>
           <div class="opt disabled" id="storeOpt"><div>Real storage<small>Unavailable in isolated pages</small></div><label class="switch"><input type="checkbox" id="storage" disabled="disabled" /><span></span></label></div>
+          <div class="opt"><div>Experimental streaming uploads<small id="streamToggleStatus">Off — use batched POSTs</small></div><label class="switch"><input type="checkbox" id="experimentalStream" /><span></span></label></div>
           <div class="info"><div>Relay: <span id="infoServer"></span></div><div>Upload channel: <span id="infoMode">-</span></div></div>
           <div class="relay-tests"><button id="openDiagnostics" type="button">Open full diagnostics</button><button id="testConnection" type="button">Test connection</button><button id="testStreaming" type="button">Test streaming upload</button></div>
           <div id="testResult" role="status" aria-live="polite"></div>
@@ -274,11 +275,9 @@
     } catch (e) { return false; }
   })();
 
-  // This public ingress was verified to buffer streaming request bodies
-  // until EOF. Do not launch an automatic open POST for this deployment.
-  // Manual diagnostics remain available to retest the actual path.
-  var BATCH_ONLY_SERVERS = ['https://somestuffserver.koyeb.app/api/octet'];
-  var AUTO_STREAM_UP = STREAM_UP && BATCH_ONLY_SERVERS.indexOf(SERVER) < 0;
+  // Always default to batched uploads. The user may opt into a live
+  // request-stream probe in Settings; batching continues until acknowledged.
+  var AUTO_STREAM_UP = false;
 
   // ---- compressed responses stay compressed on the wire and are unpacked here ----
   var ENC = (function () {
@@ -354,6 +353,7 @@
         if (r.status === 429) { this.state = 'busy'; throw new Error('busy'); }   // the server is full: wait in line
         if (!r.ok) throw new Error('down ' + r.status);
         this.state = 'online'; delay = 500;
+        if (AUTO_STREAM_UP) this.startUp();
         var rd = r.body.getReader();
         for (;;) {
           var x = await rd.read();
@@ -362,6 +362,8 @@
         }
       } catch (e) { /* reconnect */ }
       if (this.state !== 'busy') this.state = 'offline';
+      if (this.ac) this.dropStream('download channel interrupted', false);
+      this.buf = new Uint8Array(0);
       await new Promise(function (r) { setTimeout(r, this.state === 'busy' ? 3000 : delay); }.bind(this));
       delay = Math.min(delay * 2, 8000);
     }
@@ -453,8 +455,8 @@
   // A buffered connection must never delay initial page requests.
   Tunnel.prototype.startUp = function () {
     var self = this;
-    if (!AUTO_STREAM_UP || this.streamDead || this.ac) return;
-    this.streamProbing = true; this.mode = 'batch';
+    if (!AUTO_STREAM_UP || !STREAM_UP || this.state !== 'online' || this.streamDead || this.ac) return;
+    this.streamProbing = true; this.mode = 'batch'; this.streamReason = '';
     var ctrl, ac = new AbortController();
     var body = new ReadableStream({ start: function (c) { ctrl = c; } });
     this.ctrl = ctrl; this.ac = ac;
@@ -481,6 +483,7 @@
     var ac = this.ac, ctrl = this.ctrl;
     this.ac = null; this.ctrl = null; this.streamReady = false; this.streamProbing = false; this.mode = 'batch';
     if (dead) this.streamDead = true;
+    this.streamReason = why;
     try { if (ac) ac.abort(); } catch (e) {}
     try { if (ctrl) ctrl.close(); } catch (e) {}
     console.info('[relay] upload channel: batched posts (' + why + ')');
@@ -750,7 +753,7 @@
       }
       if (lazy) {
         return text.replace(/@font-face\s*\{/g, '@relay-font{').replace(/url\(\s*(['"]?)([^)'"]+)\1\s*\)/g, function (m0, q, raw) {
-          if (/^(data:|#|about:)/i.test(raw)) return m0;
+          if (/^(data:|blob:|#|about:)/i.test(raw)) return m0;
           var abs; try { abs = new URL(raw, base).href; } catch (e) { return m0; }
           return 'url("data:,relay:' + encodeURIComponent(abs) + '")';
         });
@@ -758,7 +761,7 @@
       var urlRe = /url\(\s*(['"]?)([^)'"]+)\1\s*\)/g, pairs = [];
       while ((m = urlRe.exec(text))) {
         (function (full, raw) {
-          if (/^(data:|#|about:)/i.test(raw)) return;
+          if (/^(data:|blob:|#|about:)/i.test(raw)) return;
           var abs; try { abs = new URL(raw, base).href; } catch (e) { return; }
           var kind = /\.(woff2?|ttf|otf|eot)(\?|#|$)/i.test(abs) ? 'font' : 'image';
           pairs.push(asset(abs, kind, 'application/octet-stream').then(function (d) { return [full, d ? 'url("' + d + '")' : 'none']; }));
@@ -1855,7 +1858,7 @@
           var u = getAttr.call(im, 'data-relay-img');
           if (!u) return;
           imgActive++;
-          loadBlob(u, 'image').then(function (b) { im.removeAttribute('data-relay-img'); im.src = b; }, function () { im.dispatchEvent(new Event('error')); })
+          loadBlob(u, 'image').then(function (b) { if (getAttr.call(im, 'data-relay-img') === u) { im.removeAttribute('data-relay-img'); im.src = b; } }, function () { im.dispatchEvent(new Event('error')); })
             .then(function () { imgActive--; pumpImgs(); });
         })(imgQueue.shift());
       }
@@ -1876,7 +1879,10 @@
           .then(function (t) { if (t !== st.textContent) st.textContent = t; });
       });
       Array.prototype.forEach.call(document.querySelectorAll('[data-relay-lazy-style]'), function (el) {
-        tools.cssFinish(getAttr.call(el, 'style') || '', 'images').then(function (t) { setAttr.call(el, 'style', t); });
+        var raw = getAttr.call(el, 'style') || '';
+        tools.cssFinish(raw, 'images').then(function (t) {
+          if (getAttr.call(el, 'style') === raw) setAttr.call(el, 'style', t);
+        }).finally(function () { el.removeAttribute('data-relay-lazy-style'); fixRuntimeStyle(el); });
       });
     }
 
@@ -1920,9 +1926,10 @@
     function loadBlob(url, kind) {
       var key = url + '|' + kind;
       if (!blobs[key]) blobs[key] = remote(url, 'GET', {}, null, kind).then(function (o) {
+        if (o.status >= 400) throw new Error('Resource request failed');
         var t = (new Headers(o.headers).get('content-type') || 'application/octet-stream').split(';')[0];
         return URL.createObjectURL(new Blob([o.body], { type: t }));
-      });
+      }).catch(function (e) { delete blobs[key]; throw e; });
       return blobs[key];
     }
     function wrap(Ctor, name, kind, custom) {
@@ -1937,12 +1944,13 @@
             el.removeAttribute('data-relay-src');
             el.removeAttribute('data-relay-src-raw');
           }
+          if (kind === 'image' && el.tagName === 'IMG') el.removeAttribute('data-relay-img');
           if (v === '' || direct(u)) { srcOf.delete(el); rawSourceOf.delete(el); return d.set.call(el, v); }
           srcOf.set(el, u);
           rawSourceOf.set(el, String(v));
           var fail = function () { el.dispatchEvent(new Event('error')); };
           if (custom) return custom(el, u, function (b) { d.set.call(el, b); }, fail);
-          loadBlob(u, kind).then(function (b) { d.set.call(el, b); }, fail);
+          loadBlob(u, kind).then(function (b) { if (kind !== 'image' || srcOf.get(el) === u) d.set.call(el, b); }, fail);
         }
       });
     }
@@ -2005,21 +2013,64 @@
           (rawSourceOf.has(this) || hasAttr.call(this, 'data-relay-src'))) return true;
       return hasAttr.apply(this, arguments);
     };
+    var assetStylePending = new WeakMap(), svgImagePending = new WeakMap();
+    function firstImageCandidate(raw) {
+      var m = /^\s*(\S+)/.exec(raw || '');
+      return m ? (/^data:/i.test(m[1]) ? m[1] : m[1].replace(/,+$/, '')) : '';
+    }
+    function fixRuntimeImage(im) {
+      if (getAttr.call(im, 'data-relay-img')) { watchImg(im); return; }
+      var raw = getAttr.call(im, 'src'), set = getAttr.call(im, 'srcset');
+      if (set) {
+        im.removeAttribute('srcset'); im.removeAttribute('sizes');
+        if (!raw) raw = firstImageCandidate(set);
+      }
+      var u = raw && abs(raw);
+      if (u && !direct(u) && srcOf.get(im) !== u) im.src = u;
+      else if (raw && !getAttr.call(im, 'src')) im.src = raw;
+    }
+    function fixRuntimeSvgImage(el) {
+      var key = hasAttr.call(el, 'href') ? 'href' : 'xlink:href';
+      var raw = getAttr.call(el, key), u = raw && abs(raw);
+      if (!u || direct(u) || raw.charAt(0) === '#' || svgImagePending.get(el) === raw) return;
+      svgImagePending.set(el, raw);
+      loadBlob(u, 'image').then(function (b) {
+        if (getAttr.call(el, key) === raw) setAttr.call(el, key, b);
+      }).catch(function () { svgImagePending.delete(el); });
+    }
+    function fixRuntimeStyle(el) {
+      if (hasAttr.call(el, 'data-relay-lazy-style')) return;
+      var raw = getAttr.call(el, 'style');
+      if (!raw || !/url\(/i.test(raw) || assetStylePending.get(el) === raw) return;
+      assetStylePending.set(el, raw);
+      tools.css(raw, BASE, 0, false).then(function (t) {
+        if (t !== raw && getAttr.call(el, 'style') === raw) {
+          assetStylePending.set(el, t); setAttr.call(el, 'style', t);
+        }
+      }).catch(function () { assetStylePending.delete(el); });
+    }
+    function scanRuntimeAssets(n) {
+      if (!n || n.nodeType !== 1) return;
+      if (n.tagName === 'LINK' && HINT.test(getAttr.call(n, 'rel') || '')) { if (n.parentNode) n.parentNode.removeChild(n); return; }
+      function scan(selector, fn) {
+        if (n.matches && n.matches(selector)) fn(n);
+        if (n.querySelectorAll) Array.prototype.forEach.call(n.querySelectorAll(selector), fn);
+      }
+      scan('img', fixRuntimeImage); scan('svg image', fixRuntimeSvgImage);
+      scan('[style*="url("]', fixRuntimeStyle); scan('svg use', fixUse);
+    }
     new MutationObserver(function (list) {
       list.forEach(function (m) {
-        m.addedNodes.forEach(function (n) {
-          if (n.nodeType !== 1) return;
-          if (n.tagName === 'LINK' && HINT.test(getAttr.call(n, 'rel') || '')) { if (n.parentNode) n.parentNode.removeChild(n); return; }
-          var imgs = n.tagName === 'IMG' ? [n] : Array.prototype.slice.call(n.querySelectorAll ? n.querySelectorAll('img') : []);
-          imgs.forEach(function (im) {
-            if (getAttr.call(im, 'data-relay-img')) { watchImg(im); return; }
-            var raw = getAttr.call(im, 'src');
-            if (raw && !direct(abs(raw)) && !srcOf.get(im)) im.src = abs(raw);
-          });
-          Array.prototype.forEach.call(n.tagName === 'use' ? [n] : (n.querySelectorAll ? n.querySelectorAll('use') : []), fixUse);
-        });
+        if (m.type === 'attributes') {
+          var n = m.target;
+          if (m.attributeName === 'style') fixRuntimeStyle(n);
+          else if (n.tagName === 'IMG') fixRuntimeImage(n);
+          else if (n.localName === 'image' && n.namespaceURI === 'http://www.w3.org/2000/svg') fixRuntimeSvgImage(n);
+          return;
+        }
+        m.addedNodes.forEach(scanRuntimeAssets);
       });
-    }).observe(document, { childList: true, subtree: true });
+    }).observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['src', 'srcset', 'href', 'xlink:href', 'style'] });
 
     // ---- links and forms ----
     // (the page's base target is _blank and the frame may not open windows, so the
@@ -2333,10 +2384,13 @@
       jobs.push(track(tools.css(el.getAttribute('style'), base, 0, true).then(function (t) { el.setAttribute('style', t); })));
     });
     // images are not waited for: the page shows first, the images arrive (visible ones first) afterwards
-    doc.querySelectorAll('img[src]').forEach(function (im) {
-      var raw = im.getAttribute('src'), u = abs(raw);
+    doc.querySelectorAll('img[src],img[srcset]').forEach(function (im) {
+      var raw = im.getAttribute('src'), candidate = /^\s*(\S+)/.exec(im.getAttribute('srcset') || '');
+      if (!raw && candidate) raw = /^data:/i.test(candidate[1]) ? candidate[1] : candidate[1].replace(/,+$/, '');
+      var u = raw && abs(raw);
       im.removeAttribute('srcset'); im.removeAttribute('sizes'); im.removeAttribute('loading');
-      if (u && !/^data:/i.test(raw)) { im.setAttribute('data-relay-img', u); im.removeAttribute('src'); }
+      if (u && !/^(data:|blob:)/i.test(raw)) { im.setAttribute('data-relay-img', u); im.removeAttribute('src'); }
+      else if (raw && !im.hasAttribute('src')) im.setAttribute('src', raw);
     });
 
     var graphJob = track(tools.crawl(entries.concat(opts.scripts ? hints : [])));
@@ -3144,6 +3198,10 @@
     $('hudDot').className = 'dot ' + cls;
     $('hud').className = ($('hud').className.indexOf('open') >= 0 ? 'open ' : '') + (busy || cls === 'warn' ? '' : 'idle');
     if (t) $('infoMode').textContent = t.streamReady ? 'one streaming POST' : t.streamProbing ? 'batched POSTs (testing streaming)' : 'batched POSTs';
+    if (STREAM_UP) $('streamToggleStatus').textContent = !AUTO_STREAM_UP ? 'Off — use batched POSTs' :
+      !t ? 'Waiting for relay' : t.streamReady ? 'Active — one open POST' : t.streamProbing ? 'Testing live acknowledgement; still batching' :
+      t.streamDead ? 'Unavailable — using batched POSTs (' + (t.streamReason === 'no acknowledgement' ? 'no live acknowledgement' : 'stream rejected') + ')' :
+      'Waiting for connection; using batched POSTs';
     if ($('hud').className.indexOf('open') < 0) return;
     var rows = [], i, list = t ? t.waitq.concat(t.lowq).slice(0, 40).map(function (w) { return ['wait', w.url]; }) : [];
     if (t) t.pending.forEach(function (p) { if (list.length < 80) list.push(['run', p.url]); });
@@ -3159,6 +3217,20 @@
   $('hudPill').addEventListener('click', function () {
     var h = $('hud'); h.className = h.className.indexOf('open') >= 0 ? h.className.replace('open', '').trim() : 'open ' + h.className;
     hudKey = ''; renderHud();
+  });
+  var experimentBox = $('experimentalStream');
+  if (!STREAM_UP) { experimentBox.disabled = true; $('streamToggleStatus').textContent = 'Request streaming not supported by this browser'; }
+  experimentBox.addEventListener('change', function () {
+    AUTO_STREAM_UP = STREAM_UP && experimentBox.checked;
+    if (!tunnel) return;
+    if (AUTO_STREAM_UP) {
+      tunnel.streamDead = false; tunnel.streamReason = '';
+      tunnel.startUp();
+    } else {
+      if (tunnel.ac) tunnel.dropStream('disabled in settings', true);
+      tunnel.streamDead = false;
+    }
+    renderHud();
   });
   $('settingsBtn').addEventListener('click', function () { $('settings').className = $('settings').className.indexOf('open') >= 0 ? '' : 'open'; });
   document.addEventListener('mousedown', function (e) {
