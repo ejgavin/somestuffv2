@@ -175,7 +175,8 @@
           <div class="opt"><div>Experimental streaming uploads<small id="streamToggleStatus">Off — use batched POSTs</small></div><label class="switch"><input type="checkbox" id="experimentalStream" /><span></span></label></div>
           <div class="opt"><div>Experimental faster requests<small id="fastStatus">Off — standard request processing</small></div><label class="switch"><input type="checkbox" id="experimentalFast" /><span></span></label></div>
           <div class="opt"><div>Experimental ordered queue<small id="orderedStatus">Off — wait for each POST response</small></div><label class="switch"><input type="checkbox" id="experimentalOrdered" /><span></span></label></div>
-          <div class="info"><div>Relay: <span id="infoServer"></span></div><div>Upload channel: <span id="infoMode">-</span></div></div>
+          <div class="opt"><div>Experimental short polling<small>Finite downloads; changing mode reloads the client</small></div><label class="switch"><input type="checkbox" id="experimentalPoll" /><span></span></label></div>
+          <div class="info"><div>Relay: <span id="infoServer"></span></div><div>Upload channel: <span id="infoMode">-</span></div><div>Download channel: <span id="infoDownMode">-</span></div></div>
           <div class="relay-tests"><button id="openDiagnostics" type="button">Open full diagnostics</button><button id="testConnection" type="button">Test connection</button><button id="testStreaming" type="button">Test streaming upload</button></div>
           <div id="testResult" role="status" aria-live="polite"></div>
         </div>
@@ -279,6 +280,7 @@
 
   // Always default to batched uploads. The user may opt into a live
   // request-stream probe in Settings; batching continues until acknowledged.
+  var POLL_DOWNLOAD = hash.get('poll') === '1';
   var AUTO_STREAM_UP = false;
   var ORDERED_FAST = false;
   var FAST_REQUESTS = false; // explicit opt-in, never persisted
@@ -329,6 +331,7 @@
   function Tunnel(server) {
     this.server = server;
     this.fast = FAST_REQUESTS;
+    this.pollDownload = POLL_DOWNLOAD; this.pollAck = 0; this.pollWake = null;
     this.orderedFast = ORDERED_FAST; this.receipts = new Map(); this.nextReceipt = 1;
     this.sid = Array.from(crypto.getRandomValues(new Uint8Array(16))).map(function (b) { return (b % 36).toString(36); }).join('');
     this.nextId = 1;
@@ -349,9 +352,10 @@
     this.watch();
   }
   Tunnel.prototype.qs = function () {
-    return '?sid=' + this.sid + (TOKEN ? '&t=' + encodeURIComponent(TOKEN) : '');
+    return '?sid=' + this.sid + (this.pollDownload ? '&mode=poll' : '') + (TOKEN ? '&t=' + encodeURIComponent(TOKEN) : '');
   };
   Tunnel.prototype.listen = async function () {
+    if (this.pollDownload) return this.listenPoll();
     var delay = 500;
     for (;;) {
       try {
@@ -372,6 +376,48 @@
       this.buf = new Uint8Array(0);
       await new Promise(function (r) { setTimeout(r, this.state === 'busy' ? 3000 : delay); }.bind(this));
       delay = Math.min(delay * 2, 8000);
+    }
+  };
+  Tunnel.prototype.failPoll = function (msg) {
+    this.state='poll-error';
+    var err=new Error(msg);
+    this.waitq.splice(0).concat(this.lowq.splice(0)).forEach(function(w){w.reject(err);});
+    this.laneO.out.length=0;this.laneP.out.length=0;
+    this.upFail(msg);
+  };
+  Tunnel.prototype.listenPoll = async function () {
+    var self=this, backoff=500, last=0;
+    function pause(ms) {return new Promise(function(resolve){
+      var timer=setTimeout(finish,ms);
+      function finish(){clearTimeout(timer);self.pollWake=null;resolve();}
+      self.pollWake=finish;
+    });}
+    for (;;) {
+      var gap=100-(Date.now()-last);
+      if(gap>0)await new Promise(function(r){setTimeout(r,gap);});
+      last=Date.now();
+      var ac=new AbortController(),timer=setTimeout(function(){ac.abort();},10000);
+      try {
+        var r=await fetch(this.server+'/poll'+this.qs()+'&ack='+this.pollAck,{cache:'no-store',signal:ac.signal});
+        if(r.status===403||r.status===409||r.status===404||r.status===400){
+          this.failPoll('Finite download session unavailable; reload the client');
+          return;
+        }
+        if(r.status===429){this.state='busy';var retry=Number(r.headers.get('retry-after'))||3;await new Promise(function(r){setTimeout(r,Math.min(30,Math.max(1,retry))*1000);});continue;}
+        if(!r.ok)throw new Error('poll '+r.status);
+        if(r.status===200){
+          var seq=Number(r.headers.get('x-octet-poll-sequence'));
+          if(seq!==this.pollAck+1){this.failPoll('Finite download sequence mismatch; reload the client');return;}
+          var bytes=new Uint8Array(await r.arrayBuffer());
+          try{this.feed(bytes);if(this.buf.length)throw new Error('Incomplete frame');}
+          catch(e){this.failPoll('Finite download frame could not be processed; reload the client');return;}
+          // ACK only after a complete body has been received and frames consumed.
+          this.pollAck=seq;
+        }else if(r.status!==204)throw new Error('unexpected poll status');
+        this.state='online';backoff=500;
+      }catch(e){this.state='offline';await new Promise(function(r){setTimeout(r,backoff);});backoff=Math.min(backoff*2,8000);continue;}
+      finally{clearTimeout(timer);}
+      await pause(this.pending.size||this.sockets.size||this.waitq.length||this.lowq.length?100:1000);
     }
   };
   Tunnel.prototype.feed = function (chunk) {
@@ -426,6 +472,7 @@
   // requests: at most 24 in flight per tunnel; the rest wait in line (and are shown in the UI).
   // Pages, scripts and styles go first, images and fonts after.
   Tunnel.prototype.request = function (method, url, headers, body, prio) {
+    if(this.state==='poll-error')return Promise.reject(new Error('Finite download session unavailable; reload the client'));
     var self = this;
     return new Promise(function (resolve, reject) {
       (prio ? self.lowq : self.waitq).push({ method: method, url: url, headers: headers || {}, body: body, lowPriority: !!prio, resolve: resolve, reject: reject });
@@ -433,6 +480,7 @@
     });
   };
   Tunnel.prototype.pump = function () {
+    if(this.state==='poll-error')return;
     var self = this;
     while (this.inflight < 24 && (this.waitq.length || this.lowq.length)) {
       (function (w) {
@@ -481,7 +529,7 @@
   // A buffered connection must never delay initial page requests.
   Tunnel.prototype.startUp = function () {
     var self = this;
-    if (!AUTO_STREAM_UP || !STREAM_UP || this.state !== 'online' || this.streamDead || this.ac) return;
+    if (this.pollDownload || !AUTO_STREAM_UP || !STREAM_UP || this.state !== 'online' || this.streamDead || this.ac) return;
     this.streamProbing = true; this.mode = 'batch'; this.streamReason = '';
     var ctrl, ac = new AbortController();
     var body = new ReadableStream({ start: function (c) { ctrl = c; } });
@@ -557,12 +605,14 @@
     if (this.streamReady && this.idleLanes()) {
       try { this.ctrl.enqueue(bytes); return; } catch (e) { this.dropStream('stream closed', false); return; }
     }
+    if (this.pollWake) this.pollWake();
     var lane = ordered ? this.laneO : this.laneP;
     lane.out.push({ b: bytes, id: id, urgent: urgent });
     if (this.streamReady) { this.drainStream(); return; }
     this.flush(lane);
   };
   Tunnel.prototype.flush = function (lane) {
+    if(this.state==='poll-error')return;
     var self = this;
     if (lane.scheduled) return;
     lane.scheduled = true;
@@ -2624,8 +2674,9 @@
       buttons.forEach(function (b) { b.disabled = false; });
     }
   }
-  $('testConnection').addEventListener('click', function () { testRelay(false); });
-  $('testStreaming').addEventListener('click', function () { testRelay(true); });
+  $('testConnection').addEventListener('click', function () { if(POLL_DOWNLOAD)openDiagnostics();else testRelay(false); });
+  $('testStreaming').disabled=POLL_DOWNLOAD;
+  $('testStreaming').addEventListener('click', function () { if(!POLL_DOWNLOAD)testRelay(true); });
 
   // In-client diagnostics: separate session, bounded samples, no browsing
   // cookies, history, page state or active WebSockets are changed.
@@ -2640,6 +2691,7 @@
     ['video-range','Video HEAD and byte range','Video'],
     ['video-play','Video decoding and playback','Video'],
     ['down','Download stream & immediate heartbeat','Connection'],
+    ['poll','Finite short-polling transport','Connection'],
     ['ping','Batched upload & round-trip latency','Connection'],
     ['text','Text response and headers','Data transfer'],
     ['echo','Binary POST body round trip','Data transfer'],
@@ -2693,7 +2745,7 @@
   function diagTraceURL(input){
     try{
       var u=new URL(input,SERVER+'/'),q=new URLSearchParams();
-      var allow=['diag','binary','video','check'];
+      var allow=['diag','binary','video','check','ack'];
       u.searchParams.forEach(function(v,k){
         if((allow.indexOf(k)>=0 && /^\d{1,16}$/.test(v)) || (k==='rid' && /^[a-f0-9]{16}$/.test(v))) q.append(k,v);
         else q.append(k,'[redacted]');
@@ -2715,7 +2767,7 @@
     tr.lines.push('+'+(performance.now()-tr.start).toFixed(1).padStart(8,' ')+' ms  '+topic+'  '+diagTraceSafe(detail,tr));
   }
   function diagTraceHeaders(headers,tr){
-    var allowed=new Set(['accept','accept-encoding','content-type','content-length','content-encoding','range','content-range','accept-ranges','cache-control','pragma','date','expires','last-modified','etag','location','retry-after','vary','server','via','age','transfer-encoding','connection','alt-svc','x-accel-buffering','x-content-type-options','access-control-allow-origin','access-control-allow-methods','access-control-allow-headers','access-control-expose-headers','access-control-max-age','timing-allow-origin','server-timing','cf-ray','cf-cache-status','x-koyeb-backend','x-koyeb-glb','x-octet-request-id','x-octet-relay-http','x-octet-received-at','x-octet-observed-request']);
+    var allowed=new Set(['accept','accept-encoding','content-type','content-length','content-encoding','range','content-range','accept-ranges','cache-control','pragma','date','expires','last-modified','etag','location','retry-after','vary','server','via','age','transfer-encoding','connection','alt-svc','x-accel-buffering','x-content-type-options','access-control-allow-origin','access-control-allow-methods','access-control-allow-headers','access-control-expose-headers','access-control-max-age','timing-allow-origin','server-timing','cf-ray','cf-cache-status','x-koyeb-backend','x-koyeb-glb','x-octet-request-id','x-octet-relay-http','x-octet-received-at','x-octet-observed-request','x-octet-poll-sequence']);
     var selected=[],omitted=0;
     try{new Headers(headers||{}).forEach(function(v,k){
       if(k==='x-octet-observed-request')return;
@@ -2823,13 +2875,14 @@
       throw e;
     } finally {clearTimeout(timeout); parent.removeEventListener('abort',cancel);}
   }
-  function DiagnosticChannel(parent) {
+  function DiagnosticChannel(parent,poll) {
+    this.poll=!!poll;this.ack=0;this.lastPoll=0;
     this.ac = new AbortController();
     this.parent=parent;
     this.cancel=this.close.bind(this);
     if(parent.aborted)this.ac.abort();else parent.addEventListener('abort',this.cancel,{once:true});
     var sid=Array.from(crypto.getRandomValues(new Uint8Array(16))).map(function(b){return (b%36).toString(36);}).join('');
-    this.qs='?diag=1&sid='+sid+(TOKEN?'&t='+encodeURIComponent(TOKEN):'');
+    this.qs='?diag=1&sid='+sid+(this.poll?'&mode=poll':'')+(TOKEN?'&t='+encodeURIComponent(TOKEN):'');
     this.trace=diagTraceRun;this.traceName='CHANNEL '+(this.trace?++this.trace.channels:0);
     if(this.trace)this.trace.secrets.push(sid);
     diagTraceEvent(this.trace,this.traceName,'New independent diagnostic session; session ID redacted.');
@@ -2849,6 +2902,12 @@
     ms=ms||8000;
     var self=this,expired=false,t=performance.now(),headers=null;
     var timer=setTimeout(function(){expired=true;self.close('Initial download deadline expired after '+ms+' ms');},ms);
+    if(this.poll){
+      try{
+        await this.wait(function(f){return f.type===T.PING&&f.id===0;},ms);
+        return {headers:0,first:performance.now()-t,mime:'application/octet-stream'};
+      }finally{clearTimeout(timer);}
+    }
     this.downTrace=diagTraceStart(this.trace,SERVER+'/down'+this.qs,{},ms);
     try {
       var r=await fetch(this.downTrace?this.downTrace.url:SERVER+'/down'+this.qs,{cache:'no-store',signal:this.ac.signal});
@@ -2885,7 +2944,18 @@
       if(remaining<=0){this.close();throw diagError('Timed out waiting for a relay frame.');}
       var timer=setTimeout(function(){self.close('Deadline waiting for next complete relay frame');},remaining);
       try{
-        var x=await this.reader.read();
+        var x;
+        if(this.poll){
+          var gap=100-(Date.now()-this.lastPoll);if(gap>0)await new Promise(function(r){setTimeout(r,gap);});
+          this.lastPoll=Date.now();
+          var r=await diagFetch(SERVER+'/poll'+this.qs+'&ack='+this.ack,{readBinary:true,traceBinary:true},this.ac.signal,Math.min(remaining,8000));
+          diagStatus(r);
+          if(r.status===204)continue;
+          var seq=Number(r.headers.get('x-octet-poll-sequence'));
+          diagCheck(r.status===200&&seq===this.ack+1,'Finite response sequence did not match.');
+          this.ack=seq;x={value:r.diagBinary,done:false};
+          diagTraceEvent(this.trace,this.traceName+' POLL','sequence='+seq+' | bytes='+x.value.length+' | complete response');
+        }else x=await this.reader.read();
         diagCheck(!x.done,'Download channel closed before the expected reply.');
         this.received=(this.received||0)+x.value.length;
         diagTraceEvent(this.trace,this.traceName+' RX CHUNK',x.value.length+' bytes | '+this.received+' cumulative');
@@ -3101,7 +3171,7 @@
     diagnosticsRun=ac;setupDiagnosticRows();$('diagHeadline').textContent='Running diagnostics…';
     diagTraceRun={start:start,lines:[],dropped:0,requests:0,channels:0,secrets:[],finished:false};
     $('diagTrace').textContent='Starting trace…';
-    diagTraceEvent(diagTraceRun,'RUN','Started '+new Date().toISOString()+' UTC | relay '+diagTraceURL(SERVER)+' | client origin '+location.origin);
+    diagTraceEvent(diagTraceRun,'RUN','Started '+new Date().toISOString()+' UTC | relay '+diagTraceURL(SERVER)+' | client origin '+location.origin+' | download mode '+(POLL_DOWNLOAD?'finite polling':'continuous'));
     diagTraceEvent(diagTraceRun,'BROWSER','UA: '+navigator.userAgent+' | secure context='+window.isSecureContext+' | online='+navigator.onLine+' | visibility='+document.visibilityState);
     var net=navigator.connection||navigator.mozConnection||navigator.webkitConnection;
     diagTraceEvent(diagTraceRun,'NETWORK',net?'type='+(net.type||'not reported')+' | effectiveType='+net.effectiveType+' | estimated RTT='+net.rtt+' ms | estimated downlink='+net.downlink+' Mbps | saveData='+net.saveData:'Network Information API not available.');
@@ -3122,7 +3192,7 @@
     $('diagCopyStatus').textContent='';
     var includeInternet=$('diagInternet').checked;
     $('diagInternet').disabled=true;
-    $('diagEnvironment').textContent='Relay: '+SERVER+' · '+(SAME_ORIGIN?'Same-origin client':'Cross-origin client')+' · '+(window.isSecureContext?'Secure browser context':'Non-secure browser context');
+    $('diagEnvironment').textContent='Relay: '+SERVER+' · '+(SAME_ORIGIN?'Same-origin client':'Cross-origin client')+' · '+(POLL_DOWNLOAD?'Finite short polling selected':'Continuous download selected')+' · '+(window.isSecureContext?'Secure browser context':'Non-secure browser context');
     ticker=setInterval(function(){diagSummarize(start,false);},250);
     overall=setTimeout(function(){ac.abort();},120000);
     async function step(id,fn,skip){
@@ -3214,7 +3284,22 @@
           }catch(e){detail+=' Finite binary probe did not complete.';}
         }
         throw diagError(detail);
-      });
+      },POLL_DOWNLOAD?'Continuous response disabled by selected short-polling mode.':null);
+      await step('poll',async function(){
+        var c=new DiagnosticChannel(ac.signal,true);
+        try{
+          var opened=await c.open(6000),values=[];
+          for(var i=0;i<3;i++)values.push(await c.ping());
+          var r=(await c.requests([{url:fixture+'/text'},{url:fixture+'/binary'}])).items;
+          diagCheck(r[0].status===200&&dec.decode(r[0].body)==='Octet diagnostics — ✓ binary-safe'&&r[1].status===200&&diagEqual(r[1].body,diagBytes(262144)),'Finite response data did not match.');
+          return 'Heartbeat '+diagTime(opened.first)+' · '+diagStats(values)+' · exact text and 256 KiB binary · finite responses';
+        }finally{c.close();}
+      },meta&&meta.finitePolling?null:'Relay does not advertise finite polling.');
+      if(POLL_DOWNLOAD && needChannel() && meta&&meta.finitePolling && !ac.signal.aborted){
+        channel=new DiagnosticChannel(ac.signal,true);
+        try{await channel.open(6000);diagTraceEvent(diagTraceRun,'CHANNEL','Using explicitly selected finite mode for remaining functional checks.');}
+        catch(e){channel.close();channel=null;diagTraceException(diagTraceRun,'POLL OPEN ERROR',e);}
+      }
       await step('ping',async function(){
         var values=[];
         try{for(var i=0;i<8;i++)values.push(await channel.ping());}
@@ -3265,7 +3350,7 @@
         // browsing data or authentication details are sent to it.
         return 'Project echo endpoint · '+await channel.ws('wss://somestuffserver.koyeb.app/wsstest',true);
       },!includeInternet?'Internet checks disabled.':needChannel());
-      var streamSkip=needChannel();
+      var streamSkip=needChannel()||(channel&&channel.poll?'Continuous download channel unavailable.':null);
       if(channel){channel.close();channel=null;}
       await step('stream',async function(){return diagStreaming(ac.signal);},streamSkip);
     }finally{
@@ -3328,6 +3413,7 @@
     var busy = run + wait > 0 || loading > 0, label, cls;
     if (!t) { label = 'Not connected'; cls = ''; }
     else if (t.state === 'busy') { label = 'Server busy · waiting for a slot'; cls = 'warn'; }
+    else if (t.state === 'poll-error') { label = 'Polling session unavailable · reload'; cls = 'warn'; }
     else if (t.state === 'offline') { label = 'Reconnecting…'; cls = 'warn'; }
     else if (t.state === 'connecting') { label = 'Connecting…'; cls = 'warn'; }
     else if (run + wait > 0) { label = 'Loading ' + Math.max(0, run - srvq) + ' · Queued ' + (wait + srvq); cls = 'busy'; }
@@ -3336,8 +3422,9 @@
     $('hudText').textContent = label;
     $('hudDot').className = 'dot ' + cls;
     $('hud').className = ($('hud').className.indexOf('open') >= 0 ? 'open ' : '') + (busy || cls === 'warn' ? '' : 'idle');
+    $('infoDownMode').textContent = POLL_DOWNLOAD ? 'finite short polling' : 'continuous response';
     if (t) $('infoMode').textContent = t.streamReady ? 'one streaming POST' : t.streamProbing ? 'batched POSTs (testing streaming)' : 'batched POSTs';
-    if (STREAM_UP) $('streamToggleStatus').textContent = !AUTO_STREAM_UP ? 'Off — use batched POSTs' :
+    if (STREAM_UP && !POLL_DOWNLOAD) $('streamToggleStatus').textContent = !AUTO_STREAM_UP ? 'Off — use batched POSTs' :
       !t ? 'Waiting for relay' : t.streamReady ? 'Active — one open POST' : t.streamProbing ? 'Testing live acknowledgement; still batching' :
       t.streamDead ? 'Unavailable — using batched POSTs (' + (t.streamReason === 'no acknowledgement' ? 'no live acknowledgement' : 'stream rejected') + ')' :
       'Waiting for connection; using batched POSTs';
@@ -3357,6 +3444,13 @@
     var h = $('hud'); h.className = h.className.indexOf('open') >= 0 ? h.className.replace('open', '').trim() : 'open ' + h.className;
     hudKey = ''; renderHud();
   });
+  var pollBox=$('experimentalPoll');
+  pollBox.checked=POLL_DOWNLOAD;
+  pollBox.addEventListener('change',function(){
+    if(pollBox.checked)hash.set('poll','1');else hash.delete('poll');
+    if(activePageUrl && webURL(activePageUrl))hash.set('url',activePageUrl);
+    history.replaceState(null,'','#'+hash.toString());location.reload();
+  });
   var orderedBox = $('experimentalOrdered');
   orderedBox.checked = false;
   orderedBox.addEventListener('change', function () {
@@ -3372,7 +3466,8 @@
     $('fastStatus').textContent = FAST_REQUESTS ? 'On — low-copy frames and immediate idle priority requests' : 'Off — standard request processing';
   });
   var experimentBox = $('experimentalStream');
-  if (!STREAM_UP) { experimentBox.disabled = true; $('streamToggleStatus').textContent = 'Request streaming not supported by this browser'; }
+  if (POLL_DOWNLOAD) { experimentBox.disabled=true; $('streamToggleStatus').textContent='Unavailable with short polling'; }
+  else if (!STREAM_UP) { experimentBox.disabled = true; $('streamToggleStatus').textContent = 'Request streaming not supported by this browser'; }
   experimentBox.addEventListener('change', function () {
     AUTO_STREAM_UP = STREAM_UP && experimentBox.checked;
     if (!tunnel) return;
