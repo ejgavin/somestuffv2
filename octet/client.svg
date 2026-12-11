@@ -2732,6 +2732,7 @@
     ['progressive-binary-chunked','Progressive binary — chunked','Progressive delivery'],
     ['down','Download stream & immediate heartbeat','Connection'],
     ['segment','Segmented download & heartbeat','Connection'],
+    ['segment-rollover','Segment rollover & integrity','Connection'],
     ['poll','Finite short-polling transport','Connection'],
     ['ping','Batched upload & round-trip latency','Connection'],
     ['text','Text response and headers','Data transfer'],
@@ -2745,7 +2746,6 @@
     ['ws','WebSocket frame round trip','WebSockets'],
     ['external','Real HTTPS destination','Internet checks'],
     ['realws','Real upstream WebSocket','Internet checks'],
-    ['segment-rollover','Segment rollover & integrity','Transport options'],
     ['stream','Continuous streaming upload','Transport options']
   ];
   function diagnosticElement(tag, className, content) {
@@ -2940,7 +2940,7 @@
     diagTraceEvent(this.trace,this.traceName+' CLOSE',(typeof reason==='string'?reason:'Session cleanup')+' | bytes received='+(this.received||0));
     this.ac.abort();
     if(this.reader)this.reader.cancel().catch(function(){});
-    diagTraceEnd(this.downTrace,'Download channel closed | received '+(this.received||0)+' bytes; long-lived response intentionally cancelled');
+    diagTraceEnd(this.downTrace,this.segmentMiB?'Segment '+this.segmentSeq+' closed | '+this.segmentBytes+' of '+this.segmentMiB*1048576+' bytes; diagnostic session ended':'Download channel closed | received '+(this.received||0)+' bytes; long-lived response intentionally cancelled');
   };
   DiagnosticChannel.prototype.open=async function(ms){
     // Distinguish a failure to receive HTTP headers from a failure to receive
@@ -3399,11 +3399,31 @@
         try{await channel.open(6000);diagTraceEvent(diagTraceRun,'CHANNEL','Using explicitly selected finite mode for remaining functional checks.');}
         catch(e){channel.close();channel=null;diagTraceException(diagTraceRun,'POLL OPEN ERROR',e);}
       }
+      await step('segment-rollover',async function(){
+        // A separate channel prevents a small-message failure from hiding
+        // bulk transfer and boundary integrity, and vice versa.
+        var bulk=new DiagnosticChannel(ac.signal,false,SEGMENT_MIB);
+        try{
+          await bulk.open(8000);
+          var begin=performance.now(),seq=bulk.segmentSeq,total=0,expected=diagBytes(262144);
+          while(bulk.segmentSeq===seq && total<SEGMENT_MIB*1048576+2097152){
+            var specs=Array.from({length:8},function(){return {url:fixture+'/binary'};});
+            var r=await bulk.requests(specs,false);
+            diagCheck(r.items.every(function(x){return !x.error&&x.status===200&&diagEqual(x.body,expected);}), 'Rollover fixture bytes differ.');
+            total+=r.items.length*expected.length;
+          }
+          diagCheck(bulk.segmentSeq>seq,'No completed segment rollover observed.');
+          return total+' verified fixture bytes · '+(bulk.segmentSeq-seq)+' rollover(s) · '+diagTime(performance.now()-begin)+' · '+(total*8/Math.max(1,performance.now()-begin)/1000).toFixed(1)+' Mb/s';
+        }finally{bulk.close();}
+      },!SEGMENT_MIB?'Segmented mode not selected.':needFixture());
       await step('ping',async function(){
-        var values=[];
-        try{for(var i=0;i<8;i++)values.push(await channel.ping());}
-        catch(e){throw diagError(values.length+'/8 replies received. '+diagErrorText(e));}
-        return diagStats(values);
+        var values=[], pingChannel=SEGMENT_MIB?new DiagnosticChannel(ac.signal,false,SEGMENT_MIB):channel;
+        try{
+          if(SEGMENT_MIB)await pingChannel.open(6000);
+          for(var i=0;i<8;i++)values.push(await pingChannel.ping());
+          return diagStats(values);
+        }catch(e){throw diagError(values.length+'/8 replies received. '+diagErrorText(e));}
+        finally{if(SEGMENT_MIB)pingChannel.close();}
       },needChannel());
       await step('text',async function(){
         var r=(await channel.requests([{url:fixture+'/text'}])).items[0];diagCheck(!r.error&&r.status===200&&dec.decode(r.body)==='Octet diagnostics — ✓ binary-safe'&&/text\/plain/.test(r.headers.get('content-type')||''),'Text, status or response headers did not match.');
@@ -3466,17 +3486,6 @@
         // browsing data or authentication details are sent to it.
         return 'Project echo endpoint · '+await channel.ws('wss://somestuffserver.koyeb.app/wsstest',true);
       },!includeInternet?'Internet checks disabled.':needChannel());
-      await step('segment-rollover',async function(){
-        var begin=performance.now(),seq=channel.segmentSeq,total=0,expected=diagBytes(262144);
-        while(channel.segmentSeq===seq && total<SEGMENT_MIB*1048576+2097152){
-          var specs=Array.from({length:8},function(){return {url:fixture+'/binary'};});
-          var r=await channel.requests(specs,false);
-          diagCheck(r.items.every(function(x){return !x.error&&x.status===200&&diagEqual(x.body,expected);}), 'Rollover fixture bytes differ.');
-          total+=r.items.length*expected.length;
-        }
-        diagCheck(channel.segmentSeq>seq,'No completed segment rollover observed.');
-        return total+' verified fixture bytes · '+(channel.segmentSeq-seq)+' rollover(s) · '+diagTime(performance.now()-begin)+' · '+(total*8/Math.max(1,performance.now()-begin)/1000).toFixed(1)+' Mb/s';
-      },!SEGMENT_MIB?'Segmented mode not selected.':needFixture());
       var streamSkip=needChannel()||(channel&&(channel.poll||channel.segmentMiB)?'Continuous download channel unavailable.':null);
       if(channel){channel.close();channel=null;}
       await step('stream',async function(){return diagStreaming(ac.signal);},streamSkip);
