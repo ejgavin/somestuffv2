@@ -2690,6 +2690,10 @@
     ['video-http','Finite video transfer & integrity','Video'],
     ['video-range','Video HEAD and byte range','Video'],
     ['video-play','Video decoding and playback','Video'],
+    ['progressive-video-length','Progressive video — known length','Progressive delivery'],
+    ['progressive-video-chunked','Progressive video — chunked','Progressive delivery'],
+    ['progressive-binary-length','Progressive binary — known length','Progressive delivery'],
+    ['progressive-binary-chunked','Progressive binary — chunked','Progressive delivery'],
     ['down','Download stream & immediate heartbeat','Connection'],
     ['poll','Finite short-polling transport','Connection'],
     ['ping','Batched upload & round-trip latency','Connection'],
@@ -2855,11 +2859,14 @@
         if(opts.readBinary){
           if(opts.traceBinary){
             var reader=response.body.getReader(), chunks=[], total=0,last=performance.now(),index=0;
+            response.diagArrival=[];
+            response.diagHeaderMs=last-request.started;
             for(;;){
               var x=await reader.read();if(x.done)break;
               total+=x.value.length;diagCheck(total<=524288,'Fixed video fixture exceeded its size limit.');
               chunks.push(x.value);
-              diagTraceEvent(tr,request.id+' VIDEO CHUNK','#'+(++index)+' | bytes='+x.value.length+' | total='+total+' | gap='+diagTime(performance.now()-last)+' | from headers/start '+diagTime(performance.now()-request.started));
+              response.diagArrival.push({bytes:x.value.length,total:total,ms:performance.now()-request.started});
+              diagTraceEvent(tr,request.id+' BINARY CHUNK','#'+(++index)+' | bytes='+x.value.length+' | total='+total+' | gap='+diagTime(performance.now()-last)+' | from headers/start '+diagTime(performance.now()-request.started));
               last=performance.now();
             }
             response.diagBinary=join(chunks);
@@ -3257,6 +3264,30 @@
         return 'HEAD size verified · 206 partial response · 416 invalid range verified'+(videoData?' · exact bytes':'');
       },videoSkip);
       await step('video-play',async function(){return diagVideoPlayback(videoData,ac.signal,'FINITE');},videoData?null:'No verified finite video fixture.');
+      // Four independent fixed fixtures, each released in quarters 1 s apart.
+      // No browsing traffic or user-supplied data is sent through this probe.
+      var progressiveSkip=meta&&meta.progressiveProbe?null:'Relay did not advertise the progressive fixture.';
+      async function progressiveTest(kind,framing){
+        var url=SERVER+'/transport-check?diag=1&progressive='+kind+'&framing='+framing;
+        var started=performance.now(),r=await diagFetch(url,{readBinary:true,traceBinary:true},ac.signal,12000);diagStatus(r);
+        var duration=performance.now()-started,a=r.diagArrival;
+        var mime=r.headers.get('content-type')||'';
+        diagCheck(mime.toLowerCase().indexOf(kind==='video'?'video/webm':'application/octet-stream')===0,'Unexpected response MIME type.');
+        if(kind==='video')await diagVideoHash(r.diagBinary);
+        else diagCheck(diagEqual(r.diagBinary,diagBytes(DIAG_VIDEO_BYTES)),'Synthetic binary bytes differ.');
+        diagCheck(a.length>0,'No response bytes were observed.');
+        var thresholds=[1,Math.floor(DIAG_VIDEO_BYTES/4),Math.floor(DIAG_VIDEO_BYTES/2),Math.floor(DIAG_VIDEO_BYTES*3/4),DIAG_VIDEO_BYTES];
+        var times=thresholds.map(function(n){return a.find(function(x){return x.total>=n;}).ms;});
+        var span=times[4]-times[0],early=times[2]<times[4]-800,incremental=span>=1800&&early;
+        var length=r.headers.get('content-length');
+        var detail=(incremental?'Incremental delivery observed':span<250?'Bytes arrived together near completion':'Partial buffering or delayed delivery observed')+' · exact '+r.diagBinary.length+' bytes · headers '+diagTime(r.diagHeaderMs)+' · first '+diagTime(times[0])+' · 25/50/75/100% at '+times.slice(1).map(diagTime).join(', ')+' · receive span '+diagTime(span)+' · '+a.length+' browser reads · Content-Length '+(length||'not exposed')+' · total '+diagTime(duration);
+        diagTraceEvent(diagTraceRun,'PROGRESSIVE RESULT',kind+'/'+framing+' | relay schedule: 4 quarters at roughly 0, 1, 2, 3 s | '+detail);
+        return incremental?detail:{state:'warn',detail:detail};
+      }
+      await step('progressive-video-length',function(){return progressiveTest('video','length');},progressiveSkip);
+      await step('progressive-video-chunked',function(){return progressiveTest('video','chunked');},progressiveSkip);
+      await step('progressive-binary-length',function(){return progressiveTest('binary','length');},progressiveSkip);
+      await step('progressive-binary-chunked',function(){return progressiveTest('binary','chunked');},progressiveSkip);
       await step('down',async function(){
         var failures=[],r;
         for(var attempt=0;attempt<2&&!ac.signal.aborted;attempt++){
