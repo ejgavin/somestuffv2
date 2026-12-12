@@ -2427,7 +2427,15 @@
       try { Object.assign(pageMap.imports, JSON.parse(s.textContent).imports || {}); } catch (e) {}
       s.remove();
     });
-    doc.querySelectorAll('meta[http-equiv],iframe,frame,object,embed,picture source,video,audio').forEach(function (n) { n.remove(); });
+    doc.querySelectorAll('meta[http-equiv],iframe,frame,object,embed,picture source').forEach(function (n) { n.remove(); });
+    // Preserve native media elements, including empty players that scripts
+    // locate by ID and attach event listeners to during initialization.
+    // Static remote sources stay inert; the existing runtime media src shim
+    // remains responsible for script-assigned sources within the sandbox.
+    doc.querySelectorAll('video,audio').forEach(function (n) {
+      n.removeAttribute('src'); n.removeAttribute('poster');
+      n.querySelectorAll('source[src],track[src]').forEach(function (child) { child.removeAttribute('src'); });
+    });
     doc.querySelectorAll('a[target],form[target],area[target]').forEach(function (n) { n.removeAttribute('target'); });
 
     // <link>: stylesheets are inlined below; hints are dropped (but modulepreload tells us which
